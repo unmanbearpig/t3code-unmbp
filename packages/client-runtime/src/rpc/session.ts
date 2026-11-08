@@ -377,7 +377,6 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const configStore = yield* Effect.serviceOption(Persistence.EnvironmentCacheStore);
 
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
-    comparison?.beginSession?.(connection.environmentId);
     const serverConfigInput = serverConfigInputFor(connection.target);
     const sessionWireSubscriptionInput = normalizedSubscriptionInput(serverConfigInput);
     const snapshotReuse = comparison?.mode(connection.environmentId) !== "baseline";
