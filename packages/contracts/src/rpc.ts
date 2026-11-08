@@ -2530,6 +2530,7 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
     discoveryDeltas: Schema.optional(Schema.Boolean),
     /** Send checkedAt-only provider and usage-limit polls as `checkStampsUpdated`; older clients reject the event type. */
     checkStampDeltas: Schema.optional(Schema.Boolean),
+    providerCatalogRevisions: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   }),
   success: ServerConfigStreamEvent,
   error: Schema.Union([KeybindingsConfigError, ServerSettingsError, EnvironmentAuthorizationError]),
