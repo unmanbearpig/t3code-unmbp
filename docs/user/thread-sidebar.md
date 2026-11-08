@@ -40,9 +40,9 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
+Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to Active when they finish, fail, or need input.
 
-While enabled, Active is sorted by most recent return (manual reordering is paused until you turn it off).
+While enabled, you can still drag or move threads within Active. Threads you have not arranged are ordered by most recent return, above your saved order.
 
 ### Group threads by project (beta)
 
@@ -55,6 +55,8 @@ Enable **Settings → Labs → Boring sidebar (group by project)** on web/deskto
 | **Settle**  | Task is done for now | Moves to **Settled**; stays searchable; any new message reactivates it. Closes idle terminals (and stops actions with `stopOnSettle: true`).   |
 | **Snooze**  | Defer until later    | Hides until wake time (thread keeps working in the background). Wakes early on approvals, questions, errors, or new messages.                  |
 | **Archive** | Out of the way       | Leaves sidebar and search; lives in **Settings → Archive**. Refuses new messages (including from agents and scheduled tasks) until unarchived. |
+
+You can settle a thread while the agent or its subagents are still working, or ask an agent to settle its own thread as its last step. It moves to **Settled** as **Working** and settles quietly when that work finishes (a dev server it left running does not hold it back). Sending a message, un-settling, pinning, snoozing, or dragging it back to Active cancels this; a question, approval request, failure, or stopped turn brings it back to Active.
 
 > Tip: If a scheduled task targets a thread, settle it instead of archiving—archiving causes scheduled runs to fail.
 

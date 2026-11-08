@@ -29,9 +29,14 @@ export function toSortableTimestamp(iso: string | undefined): number | null {
 export type SettledThreadTimestampInput = Pick<
   EnvironmentThreadShell,
   "settledAt" | "latestUserMessageAt" | "latestRun" | "updatedAt"
->;
+> &
+  Partial<Pick<EnvironmentThreadShell, "settleWhenIdleAt">>;
 
+/** The timestamp a settled row sorts and labels by on every client: when it
+    was filed, else settledAt when stamped, otherwise the latest message or
+    turn stamp, then updatedAt. */
 export function resolveSettledThreadTimestamp(thread: SettledThreadTimestampInput): string | null {
+  if (thread.settleWhenIdleAt != null) return thread.settleWhenIdleAt;
   if (thread.settledAt != null && toSortableTimestamp(thread.settledAt) !== null) {
     return thread.settledAt;
   }
@@ -263,15 +268,16 @@ const IMPLIED_KEY_MAX_MS = 26 ** IMPLIED_KEY_WIDTH - 1;
  * anchor time, newest first, in a tier ahead of every arranged key. A move then only writes
  * the moved thread, even beside threads whose server is offline.
  */
-export function activeThreadSortKey(thread: {
-  readonly createdAt: string;
-  readonly unsettledAt?: string | null | undefined;
-  readonly activeOrderKey?: string | null | undefined;
-}): string {
+export function activeThreadSortKey<
+  T extends {
+    readonly createdAt: string;
+    readonly unsettledAt?: string | null | undefined;
+    readonly activeOrderKey?: string | null | undefined;
+  },
+>(thread: T, anchorTimestamp: (thread: T) => number = activeThreadAnchorTimestampMs): string {
   if (thread.activeOrderKey != null) return thread.activeOrderKey;
   let value =
-    IMPLIED_KEY_MAX_MS -
-    Math.min(Math.max(activeThreadAnchorTimestampMs(thread), 0), IMPLIED_KEY_MAX_MS);
+    IMPLIED_KEY_MAX_MS - Math.min(Math.max(anchorTimestamp(thread), 0), IMPLIED_KEY_MAX_MS);
   let digits = "";
   for (let index = 0; index < IMPLIED_KEY_WIDTH; index += 1) {
     digits = String.fromCharCode(97 + (value % 26)) + digits;
@@ -289,9 +295,14 @@ export function sortActiveThreadsByOrderKey<
     readonly activeOrderKey?: string | null | undefined;
     readonly environmentId?: string | undefined;
   },
->(threads: readonly T[]): T[] {
+>(
+  threads: readonly T[],
+  anchorTimestamp: (thread: T) => number = activeThreadAnchorTimestampMs,
+): T[] {
   if (threads.length < 2) return [...threads];
-  const keys = new Map(threads.map((thread) => [thread, activeThreadSortKey(thread)]));
+  const keys = new Map(
+    threads.map((thread) => [thread, activeThreadSortKey(thread, anchorTimestamp)]),
+  );
   return [...threads].sort((left, right) => {
     const leftKey = keys.get(left)!;
     const rightKey = keys.get(right)!;
