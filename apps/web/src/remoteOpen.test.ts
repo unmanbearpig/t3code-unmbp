@@ -34,6 +34,19 @@ const sshRoute = (target: { readonly alias: string; readonly username: string | 
   ),
 });
 
+const bearerRoute = (target: BearerConnectionTarget, httpBaseUrl: string) => ({
+  target,
+  profile: Option.some(
+    new BearerConnectionProfile({
+      connectionId: target.connectionId,
+      environmentId,
+      label: target.label,
+      httpBaseUrl,
+      wsBaseUrl: httpBaseUrl.replace("http", "ws"),
+    }),
+  ),
+});
+
 const TAILSCALE_TARGETS = [
   { kind: "tailscale", host: "sol.tail1234.ts.net" },
   { kind: "mdns", host: "sol.local" },
@@ -178,6 +191,57 @@ describe("resolveRemoteOpenState", () => {
     expect(
       buildRemoteOpenUrl({ editor: "cursor", ...state.host, absolutePath: "/work/project" }),
     ).toBe("cursor://vscode-remote/ssh-remote+admin-user%40server.tail1234.ts.net/work/project");
+  });
+
+  it.each(["http://127.0.0.1:3773", "http://localhost:3773", "http://[::1]:3773"])(
+    "keeps saved loopback connections local at %s",
+    (httpBaseUrl) => {
+      for (const isDesktopRenderer of [true, false]) {
+        const target = new BearerConnectionTarget({
+          environmentId,
+          label: "Local service",
+          connectionId: "saved-local-service",
+        });
+        expect(
+          resolveRemoteOpenState({
+            target,
+            routes: [bearerRoute(target, httpBaseUrl)],
+            isDesktopRenderer,
+            remoteOpenTargets: TAILSCALE_TARGETS,
+            hostEnvironmentId: null,
+          }),
+        ).toEqual({ mode: "local-exec" });
+      }
+    },
+  );
+
+  it("keeps saved network connections and SSH tunnels remote", () => {
+    const target = new BearerConnectionTarget({
+      environmentId,
+      label: "Remote service",
+      connectionId: "saved-remote-service",
+    });
+    expect(
+      resolveRemoteOpenState({
+        target,
+        routes: [bearerRoute(target, "http://192.168.1.2:3773")],
+        isDesktopRenderer: true,
+        remoteOpenTargets: TAILSCALE_TARGETS,
+        hostEnvironmentId: null,
+      }),
+    ).toEqual({ mode: "remote-links", host: TAILSCALE_TARGETS[0] });
+    expect(
+      resolveRemoteOpenState({
+        target,
+        routes: [
+          bearerRoute(target, "http://127.0.0.1:3773"),
+          sshRoute({ alias: "sol", username: null }),
+        ],
+        isDesktopRenderer: true,
+        remoteOpenTargets: TAILSCALE_TARGETS,
+        hostEnvironmentId: null,
+      }),
+    ).toEqual({ mode: "remote-links", host: { kind: "ssh-alias", host: "sol" } });
   });
 
   it("reports unavailable when a remote environment advertises no hosts", () => {

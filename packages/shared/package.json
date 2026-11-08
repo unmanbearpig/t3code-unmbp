@@ -670,6 +670,10 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./leaderKey": {
+      "types": "./src/leaderKey.ts",
+      "import": "./src/leaderKey.ts"
     }
   },
   "scripts": {

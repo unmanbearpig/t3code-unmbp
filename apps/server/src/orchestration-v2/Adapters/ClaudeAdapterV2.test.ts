@@ -1069,6 +1069,32 @@ describe("ClaudeAdapterV2 context usage", () => {
       updatedAt: "2026-08-29T00:03:00.000Z",
     });
   });
+
+  it("retains the last cache write through read-only usage reports", () => {
+    const writtenAt = "2026-08-29T00:00:00.000Z";
+    const write = ClaudeAdapterV2.claudeProviderTurnTokenUsage(
+      { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 100 },
+      200_000,
+      writtenAt,
+    );
+    const read = ClaudeAdapterV2.claudeProviderTurnTokenUsage(
+      { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 100 },
+      200_000,
+      "2026-08-29T00:01:00.000Z",
+      "",
+      undefined,
+      write.lastCacheWriteAt,
+    );
+    assert.strictEqual(read.lastCacheWriteAt, writtenAt);
+    assert.strictEqual(
+      ClaudeAdapterV2.claudeProviderTurnTokenUsage(
+        { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 100 },
+        200_000,
+        writtenAt,
+      ).lastCacheWriteAt,
+      undefined,
+    );
+  });
 });
 
 describe("ClaudeAdapterV2 approval presentation", () => {
