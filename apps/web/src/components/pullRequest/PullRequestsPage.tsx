@@ -1,6 +1,7 @@
 import { heldPullRequestListEntriesAtom } from "@t3tools/client-runtime/state/pull-requests";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { addAppShortcutListener } from "~/appShortcutEvents";
 import {
   applyPullRequestFilterChange,
   pullRequestMenuFilters,
@@ -1603,8 +1604,8 @@ export function PullRequestsPage() {
       if (command === "rightPanel.toggleMaximized") toggleRightPanelMaximizedFromShortcut(event);
       if (command === "thread.copyReference") copyPullRequestFromShortcut(event);
     };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
+    // Let panel shortcuts consume Escape before page navigation at window.
+    return addAppShortcutListener(document, onKeyDown);
   }, [keybindings]);
 
   return (

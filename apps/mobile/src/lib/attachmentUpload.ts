@@ -19,6 +19,8 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type { File } from "expo-file-system";
+import { Platform } from "react-native";
 
 import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";
@@ -208,6 +210,59 @@ async function composerImageAttachmentDataUrl(
 
 const UPLOAD_STALL_CHECK_MS = 10_000;
 
+async function uploadAttachmentFile(
+  file: File,
+  url: string,
+  mimeType: string,
+  signal: AbortSignal,
+  onProgress?: (progress: number) => void,
+) {
+  const headers = { "Content-Type": mimeType };
+  if (Platform.OS === "android") {
+    // Keep Android transfers on the URI uploader instead of FileSystemUploadTask.
+    const { createUploadTask, FileSystemUploadType } = await import("expo-file-system/legacy");
+    if (signal.aborted) throw new Error("Upload cancelled.");
+    const task = createUploadTask(
+      url,
+      file.uri,
+      { httpMethod: "POST", uploadType: FileSystemUploadType.BINARY_CONTENT, headers },
+      onProgress
+        ? ({ totalBytesSent, totalBytesExpectedToSend }) => {
+            if (totalBytesExpectedToSend > 0) {
+              onProgress(totalBytesSent / totalBytesExpectedToSend);
+            }
+          }
+        : undefined,
+    );
+    const abort = () => {
+      void task.cancelAsync().catch(() => {
+        // The transfer may have already finished when cancellation arrives.
+      });
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      return await task.uploadAsync();
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
+  }
+  const { UploadType } = await import("expo-file-system");
+  return file.upload(url, {
+    httpMethod: "POST",
+    uploadType: UploadType.BINARY_CONTENT,
+    headers,
+    signal,
+    ...(onProgress
+      ? {
+          onProgress: ({ bytesSent, totalBytes }) => {
+            const total = Number(totalBytes);
+            if (total > 0) onProgress(Number(bytesSent) / total);
+          },
+        }
+      : {}),
+  });
+}
+
 async function uploadFileBytes(
   environmentId: EnvironmentId,
   attachment: DraftComposerAttachment,
@@ -216,7 +271,7 @@ async function uploadFileBytes(
   onProgress?: (progress: number) => void,
   onTransportFailure?: () => void,
 ): Promise<void> {
-  const { File, Paths, UploadType } = await import("expo-file-system");
+  const { File, Paths } = await import("expo-file-system");
   if (signal.aborted) throw new Error("Upload cancelled.");
   if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
     throw new Error(m(msg("This connection cannot upload attachments.")));
@@ -247,20 +302,18 @@ async function uploadFileBytes(
       }, UPLOAD_STALL_CHECK_MS);
     };
     armStallCheck();
-    let result: Awaited<ReturnType<typeof file.upload>>;
+    let result: Awaited<ReturnType<typeof uploadAttachmentFile>>;
     try {
-      result = await file.upload(url, {
-        httpMethod: "POST",
-        uploadType: UploadType.BINARY_CONTENT,
-        headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
+      result = await uploadAttachmentFile(
+        file,
+        url,
+        composerAttachmentWireMimeType(attachment),
         signal,
-        // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.
-        onProgress: ({ bytesSent, totalBytes }) => {
+        (progress) => {
           armStallCheck();
-          const total = Number(totalBytes);
-          if (total > 0) onProgress?.(Number(bytesSent) / total);
+          onProgress?.(progress);
         },
-      });
+      );
     } catch (cause) {
       if (!signal.aborted && file.exists) {
         onTransportFailure?.();
@@ -269,6 +322,7 @@ async function uploadFileBytes(
     } finally {
       clearTimeout(stallTimer);
     }
+    if (!result) throw new Error("Upload cancelled.");
     if (result.status < 200 || result.status >= 300) {
       throw new Error(
         m(

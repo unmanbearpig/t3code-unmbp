@@ -331,7 +331,7 @@ function claudeMessageInputTokens(usage: {
   );
 }
 
-function claudeProviderTurnTokenUsage(
+export function claudeProviderTurnTokenUsage(
   usage: {
     readonly iterations?: SDKAssistantMessage["message"]["usage"]["iterations"] | undefined;
     readonly input_tokens?: number | null | undefined;
@@ -344,6 +344,7 @@ function claudeProviderTurnTokenUsage(
   updatedAt: string,
   autoCompactWindow = "",
   requestedAt?: DateTime.Utc,
+  previousCacheWriteAt?: string,
 ) {
   // After an advisor call, the response totals can count the same context twice.
   const sample = usage.iterations?.findLast((iteration) => iteration.type === "message") ?? usage;
@@ -351,6 +352,10 @@ function claudeProviderTurnTokenUsage(
   const outputTokens = optionalClaudeUsageTokenCount(sample.output_tokens) ?? 0;
   const cachedInputTokens = optionalClaudeUsageTokenCount(sample.cache_read_input_tokens) ?? 0;
   const promptCacheTtlMs = claudePromptCacheTtlMs(usage.cache_creation);
+  const lastCacheWriteAt =
+    (usage.cache_creation_input_tokens ?? 0) > 0 || promptCacheTtlMs !== undefined
+      ? updatedAt
+      : previousCacheWriteAt;
   // The cache lifetime starts with the request, not when its response ends.
   const promptCacheExpiresAt =
     promptCacheTtlMs === undefined || requestedAt === undefined
@@ -364,6 +369,7 @@ function claudeProviderTurnTokenUsage(
     outputTokens,
     reasoningOutputTokens: 0,
     ...(promptCacheTtlMs === undefined ? {} : { promptCacheTtlMs }),
+    ...(lastCacheWriteAt === undefined ? {} : { lastCacheWriteAt }),
     ...claudeAutoCompactThreshold(autoCompactWindow, maxTokens),
     ...(promptCacheExpiresAt === undefined ? {} : { promptCacheExpiresAt }),
     updatedAt,
@@ -5992,6 +5998,7 @@ interface ActiveClaudeTurnContext {
   unansweredRequestSince?: DateTime.Utc | undefined;
   // Interrupted once the silence clears, so the session scope stops holding this context.
   unansweredRequestWatch?: Fiber.Fiber<unknown> | undefined;
+  lastCacheWriteAt?: string | undefined;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
   input: ProviderAdapter.ProviderAdapterV2TurnInput;
   readonly autoCompactWindow: string;
@@ -7744,7 +7751,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   DateTime.formatIso(now),
                   context.autoCompactWindow,
                   context.streamUsage?.requestedAt,
+                  context.lastCacheWriteAt,
                 );
+          if ("lastCacheWriteAt" in tokenUsage)
+            context.lastCacheWriteAt = tokenUsage.lastCacheWriteAt;
           if ("inputTokens" in tokenUsage) {
             if (tokenUsage.inputTokens <= 0) return;
             context.compactionTokens = undefined;

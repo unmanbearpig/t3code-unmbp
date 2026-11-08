@@ -1,3 +1,4 @@
+import { addAppShortcutListener, isLeaderShortcutEvent } from "~/appShortcutEvents";
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -156,7 +157,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       return cachedShortcutContext;
     };
 
-    if (!inSideChatPane && shouldTypeToFocusComposer(event)) {
+    if (!inSideChatPane && !isLeaderShortcutEvent(event) && shouldTypeToFocusComposer(event)) {
       const shortcutContext = getShortcutContext();
       if (
         !shortcutContext.terminalFocus &&
@@ -291,10 +292,10 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     const onKeyDown = (event: KeyboardEvent) => dismissFind(event, pane);
     // A pop-out's bare page is outside its pane, so its window hears find's Escape.
     const dismissTarget = pane && paneWindow !== window ? paneWindow : target;
-    paneWindow.addEventListener("keydown", onKeyDownCapture, true);
+    const unsubscribe = addAppShortcutListener(paneWindow, onKeyDownCapture, true);
     dismissTarget.addEventListener("keydown", onKeyDown);
     return () => {
-      paneWindow.removeEventListener("keydown", onKeyDownCapture, true);
+      unsubscribe();
       dismissTarget.removeEventListener("keydown", onKeyDown);
       if (pane) {
         embeddedPanes.delete(pane);

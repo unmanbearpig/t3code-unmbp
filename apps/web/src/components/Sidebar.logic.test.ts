@@ -13,6 +13,7 @@ import {
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
+  applySidebarThreadDrop,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   deleteSelectedThreadEntries,
@@ -1111,5 +1112,27 @@ describe("resolveScopedNewThreadProjectRef", () => {
         viewed: { environmentId: "env-remote", projectId: "api-remote" },
       }),
     ).toBe(remote);
+  });
+});
+
+it("dragging working threads to Settled files them, and dragging back cancels it", () => {
+  const now = "2026-10-04T12:00:00.000Z";
+  const thread = {
+    pinnedAt: null,
+    pinOrderKey: null,
+    activeOrderKey: null,
+    snoozedAt: null,
+    snoozedUntil: null,
+    settledAt: null,
+    settledOverride: null,
+    unsettledAt: null,
+    settleWhenIdleAt: null,
+    pendingBackgroundTasks: [{ taskId: "background", kind: "subagent" as const }],
+  };
+  const filed = applySidebarThreadDrop(thread, "settled", now);
+  expect(filed).toMatchObject({ settleWhenIdleAt: now, settledOverride: null, settledAt: null });
+  expect(applySidebarThreadDrop(filed, "active", now)).toMatchObject({
+    settleWhenIdleAt: null,
+    settledOverride: "active",
   });
 });

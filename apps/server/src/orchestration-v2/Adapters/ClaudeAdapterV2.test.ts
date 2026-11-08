@@ -864,6 +864,34 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   });
 });
 
+describe("ClaudeAdapterV2 context usage", () => {
+  it("retains the last cache write through read-only usage reports", () => {
+    const writtenAt = "2026-08-29T00:00:00.000Z";
+    const write = ClaudeAdapterV2.claudeProviderTurnTokenUsage(
+      { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 100 },
+      200_000,
+      writtenAt,
+    );
+    const read = ClaudeAdapterV2.claudeProviderTurnTokenUsage(
+      { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 100 },
+      200_000,
+      "2026-08-29T00:01:00.000Z",
+      "",
+      undefined,
+      write.lastCacheWriteAt,
+    );
+    assert.strictEqual(read.lastCacheWriteAt, writtenAt);
+    assert.strictEqual(
+      ClaudeAdapterV2.claudeProviderTurnTokenUsage(
+        { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 100 },
+        200_000,
+        writtenAt,
+      ).lastCacheWriteAt,
+      undefined,
+    );
+  });
+});
+
 describe("ClaudeAdapterV2 approval presentation", () => {
   it("marks asks that full access could not auto-allow and keeps the CLI's reason", () => {
     const presentation = ClaudeAdapterV2.claudeApprovalPresentation({

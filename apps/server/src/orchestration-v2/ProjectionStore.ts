@@ -255,6 +255,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "createdAt"
   | "updatedAt"
   | "archivedAt"
+  | "settleWhenIdleAt"
   | "settledOverride"
   | "pinnedAt"
   | "autoSettleDisabledAt"
@@ -812,6 +813,7 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
+    filedOnly?: boolean,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
   readonly getThreadsWithPullRequests: (
     threadId?: ThreadId,
@@ -1235,6 +1237,7 @@ export function applyToProjection(
     case "thread.archived":
     case "thread.unarchived":
     case "thread.deleted":
+    case "thread.settle-when-idle-set":
     case "thread.settled":
     case "thread.unsettled":
     case "thread.snoozed":
@@ -2246,6 +2249,7 @@ export function threadShellFromProjection(
     createdAt: projection.thread.createdAt,
     updatedAt: projection.thread.updatedAt,
     archivedAt: projection.thread.archivedAt,
+    settleWhenIdleAt: projection.thread.settleWhenIdleAt ?? null,
     settledOverride: projection.thread.settledOverride,
     settledAt: projection.thread.settledAt,
     unsettledAt: projection.thread.unsettledAt ?? null,
@@ -2564,6 +2568,7 @@ function shellFromState(input: {
     createdAt: input.state.thread.createdAt,
     updatedAt: input.state.updatedAt,
     archivedAt: input.state.thread.archivedAt,
+    settleWhenIdleAt: input.state.thread.settleWhenIdleAt ?? null,
     settledOverride: input.state.thread.settledOverride,
     settledAt: input.state.thread.settledAt,
     unsettledAt: input.state.thread.unsettledAt ?? null,
@@ -2848,6 +2853,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "thread.archived":
             case "thread.unarchived":
             case "thread.deleted":
+            case "thread.settle-when-idle-set":
             case "thread.settled":
             case "thread.unsettled":
             case "thread.snoozed":
@@ -3744,6 +3750,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.archived" &&
             event.type !== "thread.unarchived" &&
             event.type !== "thread.deleted" &&
+            event.type !== "thread.settle-when-idle-set" &&
             event.type !== "thread.settled" &&
             event.type !== "thread.unsettled" &&
             event.type !== "thread.snoozed" &&
@@ -10977,7 +10984,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       return { providerThreadsByThreadId, pendingTurnItemsByThreadId };
     });
 
-    const getSettlementCandidates: ProjectionStoreV2Shape["getSettlementCandidates"] = (threadId) =>
+    const getSettlementCandidates: ProjectionStoreV2Shape["getSettlementCandidates"] = (
+      threadId,
+      filedOnly = false,
+    ) =>
       sql
         .withTransaction(
           Effect.gen(function* () {
@@ -11021,42 +11031,47 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             )
             WHERE t.deleted_at IS NULL${threadId === undefined ? sql`` : sql` AND t.thread_id = ${threadId}`}
               AND json_extract(t.payload_json, '$.archivedAt') IS NULL
-              AND json_extract(t.payload_json, '$.settledOverride') IS NULL
-              AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
-              AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
-              AND (
-                json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
-                OR NOT EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_threads parent
-                  WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
-                    AND parent.deleted_at IS NULL
-                    AND json_extract(parent.payload_json, '$.archivedAt') IS NULL
-                    AND json_extract(parent.payload_json, '$.settledOverride') IS NOT 'settled'
-                )
-                -- A pinned or long-lived parent may never settle, so a child also settles once
-                -- its own run has ended and its parent holds every result it produced. A
-                -- provider-native child has no run of its own; its task record carries its state.
-                OR (
-                  (
-                    r.status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
+              AND (json_extract(t.payload_json, '$.settleWhenIdleAt') IS NOT NULL${
+                filedOnly
+                  ? sql``
+                  : sql`
+                OR (json_extract(t.payload_json, '$.settledOverride') IS NULL
+                  AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
+                  AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+                  AND (
+                    json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                    OR NOT EXISTS (
+                      SELECT 1 FROM orchestration_v2_projection_threads parent
+                      WHERE parent.thread_id = json_extract(t.payload_json, '$.lineage.parentThreadId')
+                        AND parent.deleted_at IS NULL
+                        AND json_extract(parent.payload_json, '$.archivedAt') IS NULL
+                        AND json_extract(parent.payload_json, '$.settledOverride') IS NOT 'settled'
+                    )
+                    -- A pinned or long-lived parent may never settle, so a child also settles once
+                    -- its own run has ended and its parent holds every result it produced. A
+                    -- provider-native child has no run of its own; its task record carries its state.
                     OR (
-                      r.run_id IS NULL
-                      AND EXISTS (
+                      (
+                        r.status IN ('completed', 'interrupted', 'failed', 'cancelled', 'rolled_back')
+                        OR (
+                          r.run_id IS NULL
+                          AND EXISTS (
+                            SELECT 1 FROM orchestration_v2_projection_subagents task
+                            WHERE task.child_thread_id = t.thread_id
+                          )
+                        )
+                      )
+                      AND NOT EXISTS (
                         SELECT 1 FROM orchestration_v2_projection_subagents task
                         WHERE task.child_thread_id = t.thread_id
+                          AND (
+                            task.status NOT IN ('completed', 'failed', 'cancelled', 'interrupted')
+                            OR task.completion_delivery_state IN ('pending', 'claimed')
+                          )
                       )
                     )
-                  )
-                  AND NOT EXISTS (
-                    SELECT 1 FROM orchestration_v2_projection_subagents task
-                    WHERE task.child_thread_id = t.thread_id
-                      AND (
-                        task.status NOT IN ('completed', 'failed', 'cancelled', 'interrupted')
-                        OR task.completion_delivery_state IN ('pending', 'claimed')
-                      )
-                  )
-                )
-              )
+                  ))`
+              })
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runs active
                 WHERE active.thread_id = t.thread_id

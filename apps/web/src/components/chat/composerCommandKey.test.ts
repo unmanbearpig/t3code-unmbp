@@ -17,6 +17,7 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
       isWeb: true,
       isDesktop: false,
     }),
+    composerEmacsEditingEnabled: false,
     sendShortcut: "enter",
     composerRichTextEnabled,
     routeKind: "draft",

@@ -5,6 +5,7 @@ import {
   type ThreadGroupRow,
 } from "@t3tools/client-runtime/state/thread-groups";
 import { msg, plural, part as gtPart } from "gt-react-native";
+import { isFiledAsSettled } from "@t3tools/client-runtime/state/thread-settled";
 import {
   canSnooze,
   effectiveSnoozed,
@@ -17,7 +18,10 @@ import {
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadConnectionStatus,
+  resolveThreadProviderStack,
+} from "@t3tools/client-runtime/state/models";
 import {
   filterSearchableThreads,
   threadSearchMatchKey,
@@ -87,7 +91,13 @@ export function resolveThreadListV2ProviderStack(
 }
 
 export type ThreadListV2Status = ThreadListStatus;
-export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooze" | "unsnooze";
+export type ThreadListV2SwipeAction =
+  | "archive"
+  | "settle"
+  | "unsettle"
+  | "snooze"
+  | "unsnooze"
+  | "reconnect";
 
 /**
  * Presets for a row's snooze menu, read at the list's minute instead of the
@@ -157,6 +167,7 @@ export function resolveThreadListV2SnoozeMenuSelection(input: {
 
 export function resolveThreadListV2SwipeActions(input: {
   readonly variant: ThreadListV2Variant;
+  readonly environmentConnected?: boolean;
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly snoozable: boolean;
@@ -165,6 +176,9 @@ export function resolveThreadListV2SwipeActions(input: {
   readonly primary: Exclude<ThreadListV2SwipeAction, "snooze">;
   readonly secondary: "snooze" | null;
 } {
+  if (input.environmentConnected === false) {
+    return { primary: "reconnect", secondary: null };
+  }
   if (input.snoozed === true) {
     return { primary: "unsnooze", secondary: null };
   }
@@ -364,7 +378,7 @@ export function getThreadListV2OrderedSection(input: {
       effectiveSnoozed(thread, { now: input.now });
     const settled =
       (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
-      thread.settledOverride === "settled" &&
+      isFiledAsSettled(thread) &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
     return (
       resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null }) ===
@@ -542,6 +556,7 @@ export function threadListV2ListItemsAreEqual(
   }
 }
 
+// Rows with a status or wake countdown draw no timestamp, so minute ticks must not invalidate them.
 function resolveThreadListV2ItemTimeLabel(
   item: ThreadListV2Item,
   showSnoozeWakeLabel: boolean,
@@ -549,6 +564,8 @@ function resolveThreadListV2ItemTimeLabel(
 ): string {
   const { thread, variant, snoozed } = item;
   if (showSnoozeWakeLabel) return "";
+  if (variant === "slim" && resolveThreadConnectionStatus(thread) !== null) return "Disconnected";
+  if (thread.settleWhenIdleAt != null) return "Working";
   if (
     variant !== "slim" &&
     (resolveThreadListV2RowStatus(thread) !== "ready" ||
@@ -817,8 +834,9 @@ export function buildThreadListV2Items(input: {
   const orderedPinned = adjacentGroupMembers(
     applyPendingThreadOrder(partition.pinnedThreads, "pinned", pending),
   );
+  // The working shelf's inbox order keeps manual reorders, so pending moves apply to it too.
   const orderedActive =
-    projectFolders !== null || workingShelfEnabled
+    projectFolders !== null
       ? partition.activeThreads
       : adjacentGroupMembers(applyPendingThreadOrder(partition.activeThreads, "active", pending));
   const selectedThreadKey = input.selectedThreadKey ?? null;
