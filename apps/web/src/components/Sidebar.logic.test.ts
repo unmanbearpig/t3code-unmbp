@@ -1,3 +1,4 @@
+import { applySidebarThreadDrop } from "./Sidebar.logic";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { isThreadWorking as isSidebarThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
@@ -1271,7 +1272,6 @@ describe("Working shelf (beta)", () => {
               ["a1", "f"],
               ["a2", "t"],
             ]),
-            activeTimeOrdered: true,
           }),
         ).toEqual({ kind: "none" });
       },
@@ -1575,7 +1575,7 @@ describe("Working shelf (beta)", () => {
       });
     });
 
-    it("only changes lifecycle when the inbox is time-ordered", () => {
+    it("saves the requested position within Active and when unpinning", () => {
       const base = {
         pinnedOrder: ["p1"],
         pinnedKeysById: new Map([["p1", "m"]]),
@@ -1584,7 +1584,6 @@ describe("Working shelf (beta)", () => {
           ["a1", "f"],
           ["a2", "t"],
         ]),
-        activeTimeOrdered: true,
       };
       expect(
         planSidebarThreadDrop({
@@ -1593,7 +1592,14 @@ describe("Working shelf (beta)", () => {
           activeSection: "active",
           target: { section: "active", pinnedOrder: ["p1"], activeOrder: ["a2", "a1"] },
         }),
-      ).toEqual({ kind: "none" });
+      ).toEqual({
+        kind: "move-active",
+        order: ["a2", "a1"],
+        assignments: [{ id: "a1", orderKey: "x" }],
+        unpin: false,
+        unsettle: false,
+        unsnooze: false,
+      });
       expect(
         planSidebarThreadDrop({
           ...base,
@@ -1603,8 +1609,8 @@ describe("Working shelf (beta)", () => {
         }),
       ).toEqual({
         kind: "move-active",
-        order: null,
-        assignments: [],
+        order: ["a1", "p1", "a2"],
+        assignments: [{ id: "p1", orderKey: "m" }],
         unpin: true,
         unsettle: false,
         unsnooze: false,
@@ -1950,5 +1956,27 @@ describe("filterSidebarV2VisibleThreads", () => {
     expect(
       filterSidebarV2VisibleThreads([left, archived], null, new Set()).map((entry) => entry.id),
     ).toEqual(["thread-left"]);
+  });
+});
+
+it("dragging working threads to Settled files them, and dragging back cancels it", () => {
+  const now = "2026-10-04T12:00:00.000Z";
+  const thread = {
+    pinnedAt: null,
+    pinOrderKey: null,
+    activeOrderKey: null,
+    snoozedAt: null,
+    snoozedUntil: null,
+    settledAt: null,
+    settledOverride: null,
+    unsettledAt: null,
+    settleWhenIdleAt: null,
+    pendingBackgroundTasks: [{ taskId: "background", kind: "subagent" as const }],
+  };
+  const filed = applySidebarThreadDrop(thread, "settled", now);
+  expect(filed).toMatchObject({ settleWhenIdleAt: now, settledOverride: null, settledAt: null });
+  expect(applySidebarThreadDrop(filed, "active", now)).toMatchObject({
+    settleWhenIdleAt: null,
+    settledOverride: "active",
   });
 });

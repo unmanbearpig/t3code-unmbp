@@ -18,6 +18,7 @@ import {
   shellCommandHistoryInvalidated,
 } from "./shell.ts";
 import { createThreadTriageOutbox } from "./threadTriageOutbox.ts";
+import { settleWaitsForWork } from "./models.ts";
 import * as DateTime from "effect/DateTime";
 
 import {
@@ -92,15 +93,24 @@ function applySettle(
   now: DateTime.Utc,
   accepted: boolean,
 ): OrchestrationV2ThreadShell {
-  return !accepted &&
-    (thread.pendingRuntimeRequest !== null ||
-      ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
+  return !accepted && thread.pendingRuntimeRequest !== null
     ? thread
     : {
         ...thread,
         pendingRuntimeRequest: null,
-        settledOverride: "settled",
-        settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
+        ...(settleWaitsForWork(
+          thread.activityRunStatus ?? thread.status,
+          thread.pendingBackgroundTasks,
+        )
+          ? { settleWhenIdleAt: thread.settleWhenIdleAt ?? now }
+          : {
+              settleWhenIdleAt: null,
+              settledOverride: "settled" as const,
+              settledAt:
+                thread.settledOverride === "settled"
+                  ? (thread.settledAt ?? now)
+                  : (thread.settleWhenIdleAt ?? now),
+            }),
         unsettledAt: null,
         activeOrderKey: null,
         pinnedAt: null,
@@ -124,6 +134,7 @@ function applySnooze(
     ? thread
     : {
         ...thread,
+        settleWhenIdleAt: null,
         snoozedUntil: DateTime.makeUnsafe(snoozedUntil),
         snoozedAt: now,
       };
@@ -654,6 +665,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     unsettle: triage.cancelQueued(
       optimistic.wrap(commands.unsettle, (thread, input, now) => ({
         ...thread,
+        settleWhenIdleAt: null,
         settledOverride: input.reason === "user" ? "active" : null,
         settledAt: null,
         unsettledAt:
@@ -688,6 +700,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     })),
     pin: optimistic.wrap(commands.pin, (thread, input, now) => ({
       ...thread,
+      settleWhenIdleAt: null,
       pinnedAt: thread.pinnedAt ?? now,
       pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
       ...(thread.settledOverride === "settled"
@@ -711,6 +724,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     })),
     reorderActive: optimistic.wrap(commands.reorderActive, (thread, input) => ({
       ...thread,
+      settleWhenIdleAt: null,
       activeOrderKey: input.orderKey,
     })),
     // Shown at once, so a composer that releases its accepted pick keeps showing it.

@@ -1,3 +1,4 @@
+import { addAppShortcutListener, isLeaderShortcutEvent } from "~/appShortcutEvents";
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -145,6 +146,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       !inSideChatPane &&
       !shortcutContext.terminalFocus &&
       !shortcutContext.modelPickerOpen &&
+      !isLeaderShortcutEvent(event) &&
       shouldTypeToFocusComposer(event) &&
       input.composerRef.current?.insertTextAtEnd(event.key) === true
     ) {
@@ -243,10 +245,10 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     const onKeyDownCapture = (event: KeyboardEvent) =>
       pane ? handleSideChatShortcut(event, pane) : handleShortcut(event);
     const onKeyDown = (event: KeyboardEvent) => dismissFind(event);
-    window.addEventListener("keydown", onKeyDownCapture, true);
+    const unsubscribe = addAppShortcutListener(window, onKeyDownCapture, true);
     target.addEventListener("keydown", onKeyDown);
     return () => {
-      window.removeEventListener("keydown", onKeyDownCapture, true);
+      unsubscribe();
       target.removeEventListener("keydown", onKeyDown);
       if (pane) {
         embeddedPanes.delete(pane);
