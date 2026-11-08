@@ -442,16 +442,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     let awaitingReply = false;
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
       const socket = webSocketConstructor(url, options);
-      const send = socket.send.bind(socket);
-      if (observation)
-        socket.send = (data) => {
-          observation.sent(data);
-          return send(data);
-        };
-      socket.addEventListener("message", (event) => {
+      observation?.socket();
+      socket.addEventListener("message", () => {
         inboundFrames += 1;
         awaitingReply = false;
-        observation?.received(event.data);
       });
       return socket;
     };
@@ -585,7 +579,9 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       Effect.forkScoped,
     );
     const protocolClient = yield* makeWsRpcProtocolClient.pipe(Effect.provide(protocolContext));
-    const memoryConfig = Option.fromUndefinedOr(lastConfigs.get(connection.environmentId));
+    const memoryConfig = snapshotReuse
+      ? Option.fromUndefinedOr(lastConfigs.get(connection.environmentId))
+      : Option.none<ServerConfig>();
     const cachedProviders = !snapshotReuse
       ? undefined
       : Option.getOrUndefined(
@@ -608,6 +604,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     // An interrupt while the session is not closing came from the server; it ends the subscription.
     let closingSession = false;
     const configRequestedAtMs = yield* Clock.currentTimeMillis;
+    // Catalogs the first snapshot left out for this session to restore; reported to diagnostics.
+    let omittedCatalogCount = 0;
     const openResolvedServerConfigStream = (
       input: ServerConfigSubscriptionInput,
       requestedCatalogs?: ReadonlyArray<ServerProvider>,
@@ -631,13 +629,14 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
               withWireSubscriptionDefaults(requestInput),
             ).pipe(
               Stream.map((wireEvent): ServerConfigStreamEvent | null => {
-                const expanded = restoreCachedProviderCatalogs(
-                  expandServerConfigStreamEvent(
-                    wireEvent,
-                    wireSettings === undefined ? undefined : { settings: wireSettings },
-                  ),
-                  requestedCatalogs,
+                const unexpanded = expandServerConfigStreamEvent(
+                  wireEvent,
+                  wireSettings === undefined ? undefined : { settings: wireSettings },
                 );
+                if (unexpanded.type === "snapshot" && requestedCatalogs !== undefined) {
+                  omittedCatalogCount = Object.keys(unexpanded.cachedProviderCatalogs ?? {}).length;
+                }
+                const expanded = restoreCachedProviderCatalogs(unexpanded, requestedCatalogs);
                 if (expanded.type === "snapshot") {
                   wireProviders = expanded.config.providers;
                   wireSettings = expanded.config.settings;
@@ -728,7 +727,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         resolvedInput.providerStatusDeltas === true || resolvedInput.checkStampDeltas === true,
       );
     };
-    const serverConfigSource = openResolvedServerConfigStream(
+    const configInput: ServerConfigSubscriptionInput =
       cachedProviders === undefined
         ? serverConfigInput
         : {
@@ -739,9 +738,9 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 providerCatalogRevision(provider),
               ]),
             ),
-          },
-      cachedProviders,
-    ).pipe(
+          };
+    observation?.catalogRequest(Object.keys(configInput.providerCatalogRevisions ?? {}).length);
+    const serverConfigSource = openResolvedServerConfigStream(configInput, cachedProviders).pipe(
       Stream.runForEach((event) =>
         Effect.gen(function* () {
           const isInitialConfig =
@@ -803,7 +802,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           });
           if (Option.isSome(buffered)) {
             const config = buffered.value.replay.projection.config;
-            if (config.environment.environmentId === connection.environmentId) {
+            if (snapshotReuse && config.environment.environmentId === connection.environmentId) {
               lastConfigs.set(connection.environmentId, config);
             }
           }
@@ -831,11 +830,11 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 }),
               });
             }
-            observation?.config(buffered.value.replay.projection.config);
-            yield* Deferred.succeed(initialConfigDeferred, {
-              ...event.config,
-              providers: buffered.value.replay.projection.config.providers,
-            });
+            const initial = snapshotReuse
+              ? { ...event.config, providers: buffered.value.replay.projection.config.providers }
+              : event.config;
+            observation?.config(initial, omittedCatalogCount);
+            yield* Deferred.succeed(initialConfigDeferred, initial);
           }
         }),
       ),

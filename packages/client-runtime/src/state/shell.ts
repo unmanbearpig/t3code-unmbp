@@ -1206,6 +1206,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         }
 
         const current = yield* SubscriptionRef.get(state);
+        const resuming =
+          Option.isSome(current.snapshot) && (resumingHeldRows || loaded?.kind === "snapshot");
+        session.comparison?.shellRequest(resuming && session.snapshotReuse !== false);
         const subscribeInput: ShellSubscribeInput =
           Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")
             ? { ...omission, requestCompletionMarker: true as const }
