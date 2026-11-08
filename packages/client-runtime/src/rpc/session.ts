@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
+import { ReconnectComparison, type SessionObservation } from "../connection/reconnectComparison.ts";
 import {
   applyServerProviderCheckStamps,
   applyServerProviderDeltas,
@@ -168,6 +169,8 @@ function withIdleOnlyClientPings(
 }
 
 export interface RpcSession {
+  readonly snapshotReuse?: boolean;
+  readonly comparison?: SessionObservation;
   readonly client: WsRpcProtocolClient;
   readonly initialConfig: Effect.Effect<ServerConfig, ConnectionAttemptError>;
   readonly subscribeServerConfig: (
@@ -313,6 +316,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   options: RpcSessionOptions = {},
 ) {
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
+  const comparison = yield* ReconnectComparison;
   const keybindingsOverridesOnly =
     options.omitKeybindings !== true && options.keybindingsOverridesOnly === true;
   const serverConfigInputFor = (target: ConnectionTarget): ServerConfigSubscriptionInput => {
@@ -375,9 +379,14 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
     const serverConfigInput = serverConfigInputFor(connection.target);
     const sessionWireSubscriptionInput = normalizedSubscriptionInput(serverConfigInput);
+    const snapshotReuse = comparison?.mode(connection.environmentId) !== "baseline";
+    const observation = comparison?.observe(
+      connection.environmentId,
+      new URL(connection.httpBaseUrl).origin,
+    );
     const via = connection.target._tag === "RelayConnectionTarget" ? "relay" : "direct";
     const diskConfig =
-      !lastConfigs.has(connection.environmentId) && Option.isSome(configStore)
+      snapshotReuse && !lastConfigs.has(connection.environmentId) && Option.isSome(configStore)
         ? yield* configStore.value.loadServerConfig(connection.environmentId).pipe(
             Effect.map(
               Option.filter(
@@ -433,9 +442,16 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     let awaitingReply = false;
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
       const socket = webSocketConstructor(url, options);
-      socket.addEventListener("message", () => {
+      const send = socket.send.bind(socket);
+      if (observation)
+        socket.send = (data) => {
+          observation.sent(data);
+          return send(data);
+        };
+      socket.addEventListener("message", (event) => {
         inboundFrames += 1;
         awaitingReply = false;
+        observation?.received(event.data);
       });
       return socket;
     };
@@ -570,11 +586,13 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     );
     const protocolClient = yield* makeWsRpcProtocolClient.pipe(Effect.provide(protocolContext));
     const memoryConfig = Option.fromUndefinedOr(lastConfigs.get(connection.environmentId));
-    const cachedProviders = Option.getOrUndefined(
-      Option.isSome(memoryConfig) || diskConfig === undefined
-        ? memoryConfig
-        : yield* Fiber.join(diskConfig),
-    )?.providers;
+    const cachedProviders = !snapshotReuse
+      ? undefined
+      : Option.getOrUndefined(
+          Option.isSome(memoryConfig) || diskConfig === undefined
+            ? memoryConfig
+            : yield* Fiber.join(diskConfig),
+        )?.providers;
     const initialConfigDeferred = yield* Deferred.make<ServerConfig>();
     const serverConfigExit = yield* Deferred.make<
       void,
@@ -813,6 +831,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 }),
               });
             }
+            observation?.config(buffered.value.replay.projection.config);
             yield* Deferred.succeed(initialConfigDeferred, {
               ...event.config,
               providers: buffered.value.replay.projection.config.providers,
@@ -980,6 +999,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     );
 
     return {
+      snapshotReuse,
+      ...(observation ? { comparison: observation } : {}),
       client: protocolClient,
       initialConfig,
       subscribeServerConfig,
