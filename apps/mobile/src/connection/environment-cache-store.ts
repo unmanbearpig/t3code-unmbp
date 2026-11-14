@@ -256,7 +256,13 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* () {
       yield* Option.match(payload, {
         onNone: () => database.removeCache(environmentId, "thread", threadId),
         onSome: (encoded) =>
-          saveCache(environmentId, "thread", threadId, COMPACT_THREAD_CACHE_SCHEMA_VERSION, encoded),
+          saveCache(
+            environmentId,
+            "thread",
+            threadId,
+            COMPACT_THREAD_CACHE_SCHEMA_VERSION,
+            encoded,
+          ),
       }).pipe(Effect.mapError(mapDatabaseError("save-thread")));
     }),
     removeThread: Effect.fn("MobileEnvironmentCache.removeThread")((environmentId, threadId) => {

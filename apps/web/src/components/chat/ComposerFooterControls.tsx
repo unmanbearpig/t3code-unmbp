@@ -233,7 +233,9 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
 }) {
   return (
     <>
-      {props.lastPromptCacheWriteAt !== null ? <PromptCacheElapsed writtenAt={props.lastPromptCacheWriteAt} /> : null}
+      {props.lastPromptCacheWriteAt !== null ? (
+        <PromptCacheElapsed writtenAt={props.lastPromptCacheWriteAt} />
+      ) : null}
       <ComposerPrimaryActions
         speechAction={props.speechAction}
         speechNotice={props.speechNotice}
