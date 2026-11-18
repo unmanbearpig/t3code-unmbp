@@ -331,6 +331,17 @@ function matchShortcutCommand(
     return resolved;
   };
 
+  // The citation comment popup is its own editor; nothing typed there settles the thread.
+  const inCitationComment = () => {
+    const target =
+      event.target ?? (typeof document !== "undefined" ? document.activeElement : null);
+    return (
+      typeof Element !== "undefined" &&
+      target instanceof Element &&
+      target.closest("[data-citation-comment-editor]") !== null
+    );
+  };
+
   // Editing chords all use Ctrl or Alt, so plain typing skips their DOM checks.
   if (!leaderEvent && (event.ctrlKey || event.altKey)) {
     const target =
@@ -343,7 +354,11 @@ function matchShortcutCommand(
     ) {
       return null;
     }
-    if (isEmptyComposerEofShortcut(event, target) && !readContext().terminalFocus) {
+    if (
+      !inCitationComment() &&
+      isEmptyComposerEofShortcut(event, target) &&
+      !readContext().terminalFocus
+    ) {
       return event.repeat ? null : "thread.settle";
     }
   }
@@ -392,7 +407,7 @@ function matchShortcutCommand(
     const contextDependent = resolveShortcutForComposerModifier(binding, true) !== binding.shortcut;
     if (contextDependent && !matchesEvent(shortcutForContext(binding, bindingContext))) continue;
     if (!matchesWhenClause(binding.whenAst, bindingContext)) continue;
-    return binding.command;
+    return inCitationComment() && binding.command === "thread.settle" ? null : binding.command;
   }
   return null;
 }
