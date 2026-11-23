@@ -1,3 +1,4 @@
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -9128,14 +9129,15 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         assert.equal(projection.thread.settledOverride, "settled");
         return;
       }
-      const error = yield* settle.pipe(Effect.flip);
-      assert.equal(error._tag, "OrchestratorDispatchError");
-      assert.equal(
-        error.cause,
-        `Thread ${threadId} is still running background agents or commands, and settling would end them. Wait for them to finish, or press Stop, then settle.`,
+      // A manual settle files the thread until the work finishes instead of ending it.
+      const accepted = yield* settle;
+      assert.deepEqual(
+        accepted.storedEvents.map(({ event }) => event.type),
+        ["thread.settle-when-idle-set"],
       );
       const projection = yield* orchestrator.getThreadProjection(threadId);
       assert.isNull(projection.thread.settledOverride);
+      assert.isNotNull(projection.thread.settleWhenIdleAt);
     }),
   );
 
@@ -16434,7 +16436,14 @@ const layerProductionBrowserAccessTest = RuntimeLayer.layerProduction.pipe(
       refreshStatus: () => Effect.die("unused"),
     }),
   ),
-  Layer.provide(Layer.mock(DeviceService.DeviceService)({})),
+  Layer.provide(
+    Layer.mergeAll(
+      Layer.mock(DeviceService.DeviceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.succeed(WorkflowForge, unavailableForge),
+      FetchHttpClient.layer,
+    ),
+  ),
   Layer.provide(layerPlatformTest),
 );
 
