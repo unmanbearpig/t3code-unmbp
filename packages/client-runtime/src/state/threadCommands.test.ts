@@ -423,17 +423,22 @@ describe("remote thread lifecycle commands", () => {
       const h = yield* makeHarness();
       const initial = { ...SNAPSHOT, threads: [{ ...SNAPSHOT.threads[0]!, ...thread }] };
       h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), initial);
-      const result = h.commands.settle.run(h.registry, {
-        environmentId: ENVIRONMENT_ID,
-        input: { threadId: THREAD_ID },
-      });
+      const result = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.settle.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID },
+          }),
+        ),
+        { startImmediately: true },
+      );
       expect(h.registry.get(h.visibleAtom)?.threads[0]).toMatchObject({
         settleWhenIdleAt: expect.any(Object),
         ...expected,
       });
       const request = yield* Queue.take(h.requests);
       yield* Deferred.fail(request.reply, new Error("Attention required"));
-      expect((yield* Effect.promise(() => result))._tag).toBe("Failure");
+      expect((yield* Fiber.join(result))._tag).toBe("Failure");
       expect(h.registry.get(h.visibleAtom)).toBe(initial);
     }),
   );

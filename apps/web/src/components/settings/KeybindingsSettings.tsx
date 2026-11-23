@@ -32,7 +32,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   type KeybindingCommand,
-  type KeybindingShortcut,
+  type AppKeybindingShortcut,
   type KeybindingWhenNode,
   type ServerRemoveKeybindingInput,
   type ServerUpsertKeybindingInput,
@@ -54,7 +54,6 @@ import { formatShortcutLabel, matchesShortcut } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -108,7 +107,7 @@ import { keybindingSearchAnchorId, useSearchableSetting } from "./settingsSearch
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-function KeybindingPill({ shortcut }: { shortcut: KeybindingShortcut }) {
+function KeybindingPill({ shortcut }: { shortcut: AppKeybindingShortcut }) {
   const isMac = navigator.platform.toLowerCase().includes("mac");
   const parts = shortcutToKeybindingParts(shortcut);
   const modifierParts = parts.slice(0, -1);

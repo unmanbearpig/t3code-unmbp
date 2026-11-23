@@ -11,6 +11,7 @@ import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   parseKeybindingShortcut,
   keybindingShortcutInput,
+  shortcutStroke,
   parseKeybindingWhenExpression,
   US_SHIFTED_TO_UNSHIFTED_KEYS,
 } from "@t3tools/shared/keybindings";
@@ -91,14 +92,16 @@ export const DEFAULT_WHEN_VARIABLE =
   ) ?? "terminalFocus";
 const KNOWN_WHEN_VARIABLES = new Set(DEFAULT_WHEN_VARIABLES);
 
-export function shortcutToKeybindingParts(shortcut: KeybindingShortcut): ReadonlyArray<string> {
+export function shortcutToKeybindingParts(shortcut: AppKeybindingShortcut): ReadonlyArray<string> {
+  const stroke = shortcutStroke(shortcut);
   const parts: string[] = [];
-  if (shortcut.modKey) parts.push("mod");
-  if (shortcut.metaKey) parts.push("meta");
-  if (shortcut.ctrlKey) parts.push("ctrl");
-  if (shortcut.altKey) parts.push("alt");
-  if (shortcut.shiftKey) parts.push("shift");
-  parts.push(shortcut.key === " " ? "space" : shortcut.key === "escape" ? "esc" : shortcut.key);
+  if ("leader" in shortcut) parts.push("leader");
+  if (stroke.modKey) parts.push("mod");
+  if (stroke.metaKey) parts.push("meta");
+  if (stroke.ctrlKey) parts.push("ctrl");
+  if (stroke.altKey) parts.push("alt");
+  if (stroke.shiftKey) parts.push("shift");
+  parts.push(stroke.key === " " ? "space" : stroke.key === "escape" ? "esc" : stroke.key);
   return parts;
 }
 

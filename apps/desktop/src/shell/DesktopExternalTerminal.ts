@@ -121,7 +121,9 @@ export const make = Effect.gen(function* () {
       return yield* new ExternalTerminalLaunchError({ ...input, reason: "unsupported-platform" });
     }
     const resolveExecutable = yield* SpawnExecutableResolution;
-    const executable = resolveExecutable(terminal.command, platform, env);
+    const executable = yield* Effect.promise(async () =>
+      resolveExecutable(terminal.command, platform, env),
+    );
     if (executable === undefined) {
       return yield* new ExternalTerminalLaunchError({ ...input, reason: "command-not-found" });
     }
