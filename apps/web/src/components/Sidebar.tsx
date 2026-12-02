@@ -1794,7 +1794,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       settlingThreadKeysRef.current.add(threadKey);
       const departing = readRouteThreadKey(router) === threadKey;
       if (departing) departRouteThread(threadKey);
-      const result = await settleThread(threadRef, { excludedThreadKeys: opts.coSettlingKeys });
+      const anchorShell =
+        departing && routeRowThreadKey !== null && routeRowThreadKey !== threadKey
+          ? threadByKeyRef.current.get(routeRowThreadKey)
+          : undefined;
+      const result = await settleThread(threadRef, {
+        excludedThreadKeys: opts.coSettlingKeys,
+        anchorThreadRef: anchorShell
+          ? scopeThreadRef(anchorShell.environmentId, anchorShell.id)
+          : undefined,
+      });
       settlingThreadKeysRef.current.delete(threadKey);
       if (result._tag === "Failure") {
         stayOnRouteThread(threadKey);

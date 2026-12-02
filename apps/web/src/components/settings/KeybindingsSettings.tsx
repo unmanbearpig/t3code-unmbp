@@ -4,7 +4,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentsWithScope, readEnvironmentScope } from "../../state/session";
 import { LEADER_TIMEOUT_MS } from "@t3tools/shared/leaderKey";
 import { getLeaderTrigger } from "~/leaderState";
-import { updateClientSettings } from "~/hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   ChevronDownIcon,
@@ -1562,23 +1562,24 @@ function useKeybindingCatalog() {
 }
 
 function LeaderShortcutSettings() {
+  const gt = useGT();
   const setting = useSearchableSetting();
   const settings = useClientSettings();
   const updateSettings = updateClientSettings;
   const [recording, setRecording] = useState(false);
   const shortcut = settings.leaderShortcut;
   return (
-    <SettingsSection title="Leader key">
+    <SettingsSection title={gt`Leader key`}>
       <SettingsRow
         {...setting("leader-trigger")}
-        description="Press and release this shortcut, then a leader binding. Applies throughout the app on this device. Escape cancels; unused keys continue typing normally."
+        description={gt`Press and release this shortcut, then a leader binding. Applies throughout the app on this device. Escape cancels; unused keys continue typing normally.`}
         control={
           <div className="flex items-center gap-2">
             <Input
               data-keybinding-capture=""
-              aria-label="Leader trigger"
-              value={recording ? "" : shortcut ? formatShortcutLabel(shortcut) : "Disabled"}
-              placeholder="Press shortcut"
+              aria-label={gt`Leader trigger`}
+              value={recording ? "" : shortcut ? formatShortcutLabel(shortcut) : gt`Disabled`}
+              placeholder={gt`Press shortcut`}
               size="sm"
               className="w-40"
               readOnly
@@ -1610,7 +1611,7 @@ function LeaderShortcutSettings() {
                 })
               }
             >
-              {shortcut ? "Disable" : "Enable"}
+              {shortcut ? gt`Disable` : gt`Enable`}
             </Button>
             <Button
               size="sm"
@@ -1619,7 +1620,7 @@ function LeaderShortcutSettings() {
                 updateSettings({ leaderShortcut: DEFAULT_CLIENT_SETTINGS.leaderShortcut })
               }
             >
-              Reset
+              <T>Reset</T>
             </Button>
           </div>
         }

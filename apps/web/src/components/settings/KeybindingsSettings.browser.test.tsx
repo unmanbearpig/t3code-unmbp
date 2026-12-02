@@ -154,7 +154,12 @@ it("unassigns a default shortcut and restores its condition when one is assigned
     async () => {
       await using screen = await render(<KeybindingsSettingsPanel />);
 
-      await screen.getByRole("button", { name: "Actions for Sidebar: Toggle" }).click();
+      // Sidebar: Toggle also has a Leader+B default row; act on the Ctrl+B one.
+      await expect.element(existingPill).toBeVisible();
+      const row = page.elementLocator(
+        existingPill.element().closest('[data-slot="settings-row"]')!,
+      );
+      await row.getByRole("button", { name: "Actions for Sidebar: Toggle" }).click();
       await screen.getByRole("menuitem", { name: "Unassign" }).click();
       expect(mutate).toHaveBeenLastCalledWith({
         environmentId: "env",

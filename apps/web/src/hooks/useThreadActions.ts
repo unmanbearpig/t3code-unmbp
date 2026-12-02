@@ -852,7 +852,11 @@ export function useThreadActions() {
 
   const settleThread = async (
     target: ScopedThreadRef,
-    opts: { excludedThreadKeys?: ReadonlySet<string> | undefined } = {},
+    opts: {
+      excludedThreadKeys?: ReadonlySet<string> | undefined;
+      /** The visible row to advance from when the settled thread has none of its own. */
+      anchorThreadRef?: ScopedThreadRef | undefined;
+    } = {},
   ) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -903,7 +907,7 @@ export function useThreadActions() {
       isFiledAsSettled(readThreadShell(target))
     ) {
       const nextThread = findNextActionableThread({
-        threadRef: target,
+        threadRef: opts.anchorThreadRef ?? target,
         orderedThreadRefs,
         readThread: readThreadShell,
         excludedThreadKeys: opts.excludedThreadKeys,
@@ -928,8 +932,8 @@ export function useThreadActions() {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Thread settled, but navigation failed",
-            description: error instanceof Error ? error.message : "An error occurred.",
+            title: m(msg("Thread settled, but navigation failed")),
+            description: error instanceof Error ? error.message : m(msg("An error occurred.")),
           }),
         );
       }
