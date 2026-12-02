@@ -12,6 +12,8 @@ import { getRouter } from "../router";
 import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  rejectPendingCommand,
+  dispatchedCommands,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -54,12 +56,12 @@ it.each([false, true])(
       // AppRoot supplies its own router.
       router: false,
     });
-    const item = screen.getByRole("button", { name: /Thread sidebar-drag/ });
+    const item = screen.getByRole("button", { name: /^Thread sidebar-drag/ });
     await expect.element(item).toBeVisible();
     const row = item.element().closest("li");
     if (row === null) throw new Error("Sidebar thread has no list row");
     const bounds = row.getBoundingClientRect();
-    const other = screen.getByRole("button", { name: /Thread z-other-thread/ });
+    const other = screen.getByRole("button", { name: /^Thread z-other-thread/ });
     const otherBounds = other.element().getBoundingClientRect();
     const distance = otherBounds.top + otherBounds.height / 2 - (bounds.top + bounds.height / 2);
     const pointer = (type: string, offset: number, buttons: number) =>
@@ -85,8 +87,14 @@ it.each([false, true])(
 
     await act(() => document.dispatchEvent(pointer("pointerup", distance + 2, 0)));
     await expect.element(page.elementLocator(row)).not.toHaveClass("z-20");
-    await expect
-      .element(screen.getByRole("button", { name: /Thread (sidebar-drag|z-other-thread)/ }).first())
-      .toHaveAccessibleName(/Thread z-other-thread/);
+    const firstRow = screen.getByRole("button", { name: /^Thread (sidebar-drag|z-other-thread)/ });
+    await expect.element(firstRow.first()).toHaveAccessibleName(/Thread z-other-thread/);
+
+    // The fake never answers commands, and the next case reuses this app's shell. The open
+    // thread's visit holds the reorder behind it, so reject both to drop the optimistic order.
+    await act(() => rejectPendingCommand("Visit rejected"));
+    await vi.waitFor(() => expect(dispatchedCommands().at(-1)?.type).toBe("thread.active.reorder"));
+    await act(() => rejectPendingCommand("Reorder rejected"));
+    await expect.element(firstRow.first()).toHaveAccessibleName(/Thread sidebar-drag/);
   },
 );
