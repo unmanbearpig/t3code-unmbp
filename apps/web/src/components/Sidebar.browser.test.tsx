@@ -459,7 +459,7 @@ describe("sidebar render isolation", () => {
     vi.mocked(readThreadShell).mockImplementation((ref) =>
       ref.threadId === settledThread.id && settle.mock.calls.length > 0
         ? { ...settledThread, settledOverride: "settled", settledAt: settledThread.createdAt }
-        : null,
+        : (threads.find((thread) => thread.id === ref.threadId) ?? null),
     );
     stack.defer(() => {
       vi.mocked(useNowMinute).mockReset();
@@ -660,7 +660,9 @@ describe("sidebar settle and advance", () => {
     vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
     let childShell = child;
     vi.mocked(readThreadShell).mockImplementation((ref) =>
-      scopedThreadKey(ref) === scopedThreadKey(childRef) ? childShell : null,
+      scopedThreadKey(ref) === scopedThreadKey(childRef)
+        ? childShell
+        : ([first, parent, next].find((thread) => thread.id === ref.threadId) ?? null),
     );
     const settle = vi.fn().mockImplementation(() => {
       childShell = { ...child, settledOverride: "settled", settledAt: child.createdAt };

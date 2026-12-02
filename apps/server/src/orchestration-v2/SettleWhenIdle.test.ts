@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -44,7 +45,7 @@ const database = SqlitePersistence.layerMemory;
 const testLayer = Layer.mergeAll(
   database,
   EventStore.layer.pipe(Layer.provide(database)),
-  ProjectionStore.layer.pipe(Layer.provide(database)),
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(database)),
   layerWithRegistry(
     { name: "settle-when-idle" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),

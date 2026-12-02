@@ -16,12 +16,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import type {
-  ColorValue,
-  LayoutChangeEvent,
-  StyleProp,
-  ViewStyle,
-} from "react-native";
+import type { ColorValue, LayoutChangeEvent, StyleProp, ViewStyle } from "react-native";
 import { Platform, Pressable, View, useWindowDimensions } from "react-native";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
