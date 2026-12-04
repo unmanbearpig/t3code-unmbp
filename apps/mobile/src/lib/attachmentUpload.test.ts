@@ -300,7 +300,7 @@ describe("prepareTurnAttachments", () => {
             uploadType: 0,
             headers: { "Content-Type": attachment.mimeType },
           },
-          undefined,
+          expect.any(Function),
         );
       }),
   );
