@@ -581,6 +581,9 @@ describe("environment shell synchronization", () => {
           afterSequence: 1,
           omitIdleSubagents: true,
           omitOlderSettled: true,
+          compactShell: true,
+          compactIds: true,
+          acceptShellDeltas: true,
         });
         expect(yield* Ref.get(loadOptions)).toEqual([
           { omitIdleSubagents: true, omitOlderSettled: true },
@@ -2363,6 +2366,7 @@ describe("environment shell cold start", () => {
         expect(reloaded.input).toEqual({
           afterSequence: HTTP_SEQUENCE,
           knownProjectIdentities: "identities-1",
+          projectsRevision: expect.any(String),
           ...SHELL_WIRE_FLAGS,
           requestCompletionMarker: true,
         });

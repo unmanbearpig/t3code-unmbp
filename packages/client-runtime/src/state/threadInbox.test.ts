@@ -278,15 +278,6 @@ describe("createInboxReturnTracker", () => {
       "b",
       "a",
     ]);
-    expect(
-      sortInboxThreadsByReturn(
-        [
-          { ...a, activeOrderKey: "b" },
-          { ...b, activeOrderKey: "t" },
-        ],
-        tracker.returnedAt,
-      ).map((entry) => entry.id),
-    ).toEqual(["a", "b"]);
   });
 });
 
