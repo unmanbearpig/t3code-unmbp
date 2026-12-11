@@ -791,10 +791,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
           yield* armSyncWatchdog(subscription.session, subscription.attemptId);
         }
         const session = subscription.session;
-        if (
-          !session.comparison ||
-          !matchedItems.some((item) => item.kind === "synchronized")
-        )
+        if (!session.comparison || !matchedItems.some((item) => item.kind === "synchronized"))
           return;
         const current = yield* SubscriptionRef.get(state);
         const active = yield* SubscriptionRef.get(supervisor.session);

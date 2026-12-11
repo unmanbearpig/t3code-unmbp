@@ -537,7 +537,7 @@ function sameResolvedKeybindingRule(
 ): boolean {
   return (
     left.command === right.command &&
-    ("leader" in left.shortcut) === ("leader" in right.shortcut) &&
+    "leader" in left.shortcut === "leader" in right.shortcut &&
     sameStroke(shortcutStroke(left.shortcut), shortcutStroke(right.shortcut)) &&
     sameWhenAst(left.whenAst, right.whenAst)
   );

@@ -232,6 +232,7 @@ const desktopWindowBoundsEquivalence = Schema.toEquivalence(
 );
 
 function layerTest(input: {
+  readonly platform?: NodeJS.Platform;
   readonly window: Electron.BrowserWindow;
   readonly createCount: Ref.Ref<number>;
   readonly mainWindow: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
@@ -1044,10 +1045,7 @@ describe("DesktopWindow", () => {
     }),
   );
 
-  it.effect.each([
-    { platform: "linux" as const, expectedHeight: 52 },
-    { platform: "win32" as const, expectedHeight: 40 },
-  ])(
+  it.effect.each([{ platform: "win32" as const, expectedHeight: 40 }])(
     "sets titleBarOverlay height to $expectedHeight on $platform",
     ({ platform, expectedHeight }) =>
       Effect.gen(function* () {

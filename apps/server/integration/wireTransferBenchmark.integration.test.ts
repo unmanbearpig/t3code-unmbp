@@ -139,6 +139,7 @@ import * as ThreadLaunchService from "../src/orchestration-v2/ThreadLaunchServic
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../src/orchestration-v2/ThreadSearch.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
+import * as ReconnectComparisonStore from "../src/diagnostics/ReconnectComparisonStore.ts";
 import * as PeerClientPairing from "../src/peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../src/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../src/peer/PeerLinks.ts";
@@ -295,7 +296,7 @@ const CLIENT_SHELL_SUBSCRIPTION = {
 } satisfies Required<
   Omit<
     OrchestrationV2SubscribeShellInput,
-    "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities"
+    "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities" | "projectsRevision"
   >
 >;
 const CLIENT_SERVER_CONFIG_OPT_INS = {
@@ -315,7 +316,9 @@ const CLIENT_SERVER_CONFIG_OPT_INS = {
   modelCapabilityProfiles: true,
   discoveryDeltas: true,
   checkStampDeltas: true,
-} satisfies Required<typeof WsSubscribeServerConfigRpc.payloadSchema.Type>;
+} satisfies Required<
+  Omit<typeof WsSubscribeServerConfigRpc.payloadSchema.Type, "providerCatalogRevisions">
+>;
 
 const query = (optIns: Readonly<Record<string, string>>) => new URLSearchParams(optIns).toString();
 const CLIENT_BOUNDED_QUERY = query(CLIENT_BOUNDED_OPT_INS);
@@ -1075,6 +1078,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         BackgroundPolicy.layer,
         CommandOutputHub.layer,
         ThreadViewers.layer,
+        ReconnectComparisonStore.layer,
       ).pipe(Layer.provideMerge(layerSettingsAndPower));
 
       const reviewDiffFixture = makeReviewDiffPreviewFixture(BENCH_WORKSPACE_ROOT);

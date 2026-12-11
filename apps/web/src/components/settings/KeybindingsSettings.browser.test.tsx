@@ -2,7 +2,7 @@ import "~/index.css";
 
 import { RegistryProvider } from "@effect/atom-react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
@@ -45,6 +45,11 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
   }) as never,
 }));
 import { KeybindingsSettingsPanel } from "./KeybindingsSettings";
+
+const existingPill = page.getByRole("button", {
+  name: "Edit shortcut for Sidebar: Toggle: Ctrl+B",
+  exact: true,
+});
 
 it("unassigns a default shortcut and restores its condition when one is assigned again", async () => {
   const mutate = vi.fn(async () => ({ _tag: "Success", value: [] }));

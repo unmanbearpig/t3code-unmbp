@@ -3627,7 +3627,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const steerShortcuts = effectiveShortcutsForCommand(keybindings, "thread.steerQueuedMessage", {
     context: { terminalFocus: false },
-  });
+  }).flatMap((shortcut) => ("leader" in shortcut ? [] : [shortcut]));
   const steerShortcut =
     (steerShortcuts[0]?.key === "enter" &&
     steerShortcuts[0].modKey &&

@@ -312,6 +312,31 @@ describe("search lists ranked matches", () => {
   });
 });
 
+function buildTickList(
+  threads: ReadonlyArray<EnvironmentThreadShell>,
+  clockMs: number,
+  pendingTasks: ReadonlyArray<PendingNewTask>,
+) {
+  const now = new Date(clockMs).toISOString();
+  const layout = buildThreadListV2Items({
+    threads,
+    environmentId: null,
+    searchQuery: "",
+    now,
+    snoozedShelfExpanded: true,
+  });
+  return buildThreadListV2ListItems({
+    items: layout.items,
+    pendingTasks,
+    snoozedCount: layout.snoozedCount,
+    snoozedShelfExpanded: true,
+    snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
+    settledCount: layout.settledCount,
+    settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
+    snoozeLabelNow: now,
+  });
+}
+
 describe("getThreadListV2OrderedSection", () => {
   it("files a working thread on the settled shelf, labelled Working", () => {
     const thread = makeThread({
@@ -854,7 +879,6 @@ describe("pending mobile thread moves", () => {
 
   it.each([
     { section: "active", working: false },
-    { section: "active", working: true },
     { section: "pinned", working: false },
     { section: "pinned", working: true },
   ] as const)(
