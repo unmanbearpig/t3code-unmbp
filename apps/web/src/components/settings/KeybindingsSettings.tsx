@@ -1553,9 +1553,11 @@ function keybindingAnchorIds(rows: ReturnType<typeof buildKeybindingRows>) {
 // Cache rows in a separate hook so the compiler does not rebuild them per search keystroke.
 function useKeybindingCatalog() {
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
-  const serverKeybindings = useSettingsScope().environment?.serverConfig?.keybindings;
+  const config = useSettingsScope().environment?.serverConfig;
   const m = useMessages();
-  const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
+  const merged = mergeWithDefaultKeybindings(config?.keybindings ?? [], {
+    leaderBindingsSupported: config?.environment.capabilities.leaderKeybindings === true,
+  });
   return {
     commandOptions: buildKeybindingCommandOptions(merged, m),
     allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m),

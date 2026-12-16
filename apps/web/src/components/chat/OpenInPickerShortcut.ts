@@ -1,3 +1,4 @@
+import { addAppShortcutListener } from "~/appShortcutEvents";
 import {
   buildRemoteOpenUrl,
   type EditorId,
@@ -104,8 +105,7 @@ export function useOpenFavoriteEditorShortcut({
         if (result._tag === "Success") announce(m(msg`Opened in ${{ editor: label }}`));
       });
     };
-    view.addEventListener("keydown", handler);
-    return () => view.removeEventListener("keydown", handler);
+    return addAppShortcutListener(view, handler);
   }, [
     m,
     view,

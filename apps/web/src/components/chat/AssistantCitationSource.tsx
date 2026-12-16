@@ -127,7 +127,7 @@ function observeAssistantCitationSource(
   if (activation.dismissed) return;
   const scrollNode = list.getScrollableNode();
   if (!(scrollNode instanceof HTMLElement)) return;
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = prefersReducedMotion();
   // The window that shows the quote paints it: a thread pop-out has its own highlight registry.
   const view = root.ownerDocument.defaultView;
   const registry = view?.CSS?.highlights;

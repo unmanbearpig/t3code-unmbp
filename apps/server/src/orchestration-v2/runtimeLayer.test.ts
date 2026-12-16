@@ -6025,7 +6025,6 @@ const layerProductionBrowserAccessTest = RuntimeLayer.layerProduction.pipe(
   Layer.provide(McpProviderSessions.layer),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
-  Layer.provide(layerServerConfig),
   Layer.provideMerge(
     ServerSettings.layerTest({
       enableAgentBrowserAccess: true,
@@ -6054,6 +6053,7 @@ const layerProductionBrowserAccessTest = RuntimeLayer.layerProduction.pipe(
       FetchHttpClient.layer,
     ),
   ),
+  Layer.provide(layerServerConfig),
   Layer.provide(layerPlatformTest),
 );
 

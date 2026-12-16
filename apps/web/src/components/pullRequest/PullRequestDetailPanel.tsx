@@ -753,8 +753,7 @@ export function PullRequestDetailPanel({
   useEffect(() => {
     if (!shortcutsEnabled || backgroundThread) return;
     const onKeyDown = (event: KeyboardEvent) => copyFromShortcut(event);
-    view.addEventListener("keydown", onKeyDown, true);
-    return () => view.removeEventListener("keydown", onKeyDown, true);
+    return addAppShortcutListener(view, onKeyDown, true);
   }, [backgroundThread, shortcutsEnabled, view]);
   const autoMergeKey = `${pullRequestKey}:${detail?.autoMergeMethod ?? ""}`;
   const [seenAutoMergeKey, setSeenAutoMergeKey] = useState<string | null>(null);
