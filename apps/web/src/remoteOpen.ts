@@ -85,8 +85,20 @@ export function resolveRemoteOpenState(input: {
     if (hostname !== null && isLoopbackHostname(hostname)) {
       return LOCAL_EXEC;
     }
-  } else if (isDesktopLocalConnectionTarget(target)) {
-    return LOCAL_EXEC;
+  } else if (target._tag === "BearerConnectionTarget") {
+    if (isDesktopLocalConnectionTarget(target)) {
+      return LOCAL_EXEC;
+    }
+    // A separately managed server on localhost is local even when the
+    // desktop app's bundled backend is disabled.
+    const profile = Option.getOrNull(input.routes[0]?.profile ?? Option.none());
+    const hostname =
+      firstSshTarget(input.routes) === null && profile?._tag === "BearerConnectionProfile"
+        ? parseHostname(profile.httpBaseUrl)
+        : null;
+    if (hostname !== null && isLoopbackHostname(hostname)) {
+      return LOCAL_EXEC;
+    }
   }
 
   const sshTarget = firstSshTarget(input.routes);

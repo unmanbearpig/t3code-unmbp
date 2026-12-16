@@ -4,6 +4,27 @@ Customize keyboard shortcuts in **Settings → Keybindings** on web and desktop.
 
 To free a default shortcut, choose **Unassign** from its row menu (**Reset to default** restores it).
 
+## Leader shortcuts
+
+Press and release **Ctrl+.**, then press **N** for the next thread, **P** for the
+previous thread, or **1–9** to jump to a displayed thread. The numbers choose
+results in the command palette and models in the model picker. **B** toggles the
+sidebar, **J** toggles the terminal, **K** opens commands, **M** opens the model
+picker, **C** starts a thread in the current project, and **Shift+N** opens the
+new-thread project chooser when there is more than one project.
+
+Change or disable the trigger in **Settings → Keybindings → Leader key**. The
+trigger belongs to this device. Leader shortcuts work throughout web and desktop,
+including Settings, the composer, terminals, and the embedded browser. Escape,
+two seconds without a successor, or losing focus cancels the sequence. An unbound
+successor keeps its normal behavior. Keys use your keyboard layout.
+
+Use `leader+n`, `leader+1`, or `leader+shift+n` in a binding. When recording a
+shortcut in Settings, press the trigger followed by the successor. Additional
+modifiers apply to the successor; release Ctrl before pressing a plain leader key.
+On mobile, set the trigger in **Settings → Keyboard**; hardware keyboards support
+leader bindings for the available native navigation commands.
+
 > Note: `mod` means `Cmd` on macOS and `Ctrl` on Windows and Linux.
 
 ## Common composer shortcuts
@@ -45,6 +66,45 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 - **iPad**: `Cmd+1`–`Cmd+9` open the first nine visible threads; `Cmd+K` opens the command palette (prefix with `>` for actions only); `Cmd+Shift+H` cycles host on a new thread. `Return` sends (`Shift+Return` for newline; `Cmd+Return` for opposite follow-up). Change Return behavior in **Settings → Keyboard**.
 - **Android**: Same composer Return behavior using `Ctrl` instead of `Cmd`. The on-screen keyboard's Return always inserts a newline.
 
+A fresh Ctrl+D in an empty composer settles the thread and opens the next thread
+you can act on, skipping Working and Waiting threads. Holding the key does not
+settle more threads. Ctrl+D inside a terminal keeps its terminal behavior.
+
+## Emacs / readline editing
+
+Ctrl+J inserts a newline in the web and desktop composer and other multiline
+text boxes, even when Emacs / readline editing is off.
+
+Enable **Settings → General → Emacs / readline editing** to use these keys in
+the web and desktop message composer, in both rich text and plain Markdown modes.
+The composer takes priority over conflicting app shortcuts while it has focus.
+Turn the setting off to restore the default behavior. Super/Command is unchanged.
+Ctrl+D deletes the selected text or the following character. At the end of a
+nonempty prompt it does nothing. In an empty prompt it settles the thread and
+opens the next thread you can act on. Use `ctrl+d` for Control on every platform.
+
+| Keys                                                        | Action                                                            |
+| ----------------------------------------------------------- | ----------------------------------------------------------------- |
+| Ctrl+A / Ctrl+E                                             | Beginning / end of the hard line                                  |
+| Ctrl+B / Ctrl+F                                             | Previous / next character                                         |
+| Ctrl+P / Ctrl+N                                             | Previous / next visual line, or suggestion while its menu is open |
+| Alt+B / Alt+F, Alt+Left / Alt+Right, Ctrl+Left / Ctrl+Right | Previous / next word                                              |
+| Alt+Up / Alt+Down                                           | Beginning / end of the hard line                                  |
+| Alt+< / Alt+>                                               | Beginning / end of the prompt                                     |
+| Ctrl+H / Ctrl+D                                             | Delete the preceding / following character                        |
+| Ctrl+K / Ctrl+U                                             | Kill to the end / beginning of the hard line                      |
+| Ctrl+W, Alt+Backspace, Ctrl+Backspace                       | Kill the preceding word                                           |
+| Alt+D, Alt+Delete, Ctrl+Delete                              | Kill the following word                                           |
+| Ctrl+Y                                                      | Yank the killed text                                              |
+| Ctrl+T                                                      | Transpose adjacent characters                                     |
+| Ctrl+J / Ctrl+O                                             | Insert a newline / open a line without moving past it             |
+
+Add Shift to movement keys to select text. Alt+< and Alt+> move to prompt
+boundaries without extending the selection. Ctrl+K at line end kills the newline.
+Consecutive kills combine; yank retains formatting and embedded references.
+The kill buffer belongs to the mounted composer, so switching threads or toggling
+rich text can clear it. Terminal key handling is unchanged.
+
 ## Edit the configuration file
 
 Keybindings are stored on the environment's machine at `~/.t3/userdata/keybindings.json` as a JSON array:
@@ -62,11 +122,11 @@ New default bindings are added on startup without overwriting customized command
 
 Each rule requires `key` and `command`, plus an optional `when` condition. Project scripts use `script.{id}.run` (e.g. `script.test.run`).
 
-Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`option`, `shift`).
+Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`option`, `shift`, `leader`). `leader` starts a two-stroke sequence using this device’s configured trigger.
 
 ### When conditions
 
-Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isMac`, `isWeb`, `isDesktop`. Unknown keys evaluate to `false`.
+Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isMac`, `isWeb`, `isDesktop`, `externalTerminalAvailable` (desktop has verified the current project's environment runs on this computer). Unknown keys evaluate to `false`.
 
 Combine with `!`, `&&`, `||`, and parentheses:
 
@@ -96,6 +156,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## Reserved and platform shortcuts
 
+- `Ctrl+Shift+N` (desktop) opens your selected external terminal (foot, kitty, or Alacritty, chosen in **Settings → General → External terminal**) in its own window, in the thread's worktree when one is selected. It works when the environment runs on this computer, including over LAN, Tailscale, or T3 Connect; it does nothing for environments on other computers or in web and mobile clients. Install the terminal first. Rebind under **Terminal: Open External Window**.
 - `mod+w` (desktop) closes the focused terminal, the selected range of right-panel tabs, or the active tab if there is no range. On web, browsers intercept `mod+w`. Rebind `rightPanel.close` and `terminal.close` to a shortcut such as `alt+w`.
 - `mod+shift+t`: Reopens the last closed panel tab (files, diffs, PRs, browsers, devices) in order. Browser tabs reopen as fresh sessions. Rebind on web if your browser intercepts it.
 - Keep `!terminalFocus` when remapping shortcuts that shouldn't intercept terminal input. `sidebar.toggle` ignores `Ctrl+B` inside terminals so `tmux` keeps its prefix (`Cmd+B` still works on macOS).

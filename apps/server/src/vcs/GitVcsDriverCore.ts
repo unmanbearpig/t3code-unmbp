@@ -469,15 +469,20 @@ function filterBranchesForListQuery(
     return refs;
   }
 
-  // An ASCII name and query are unchanged by NFD and have no final sigma.
   const ascii = /^[\x00-\x7f]+$/;
-  if (ascii.test(query)) {
-    const folded = query.toLowerCase();
-    return refs.filter(({ name }) =>
-      ascii.test(name) ? name.toLowerCase().includes(folded) : refSearchMatches(name, query),
-    );
-  }
-  return refs.filter((refName) => refSearchMatches(refName.name, query));
+  const normalizedQuery = query.toLowerCase();
+  const matches = ascii.test(query)
+    ? refs.filter(({ name }) =>
+        ascii.test(name) ? name.toLowerCase().includes(normalizedQuery) : refSearchMatches(name, query),
+      )
+    : refs.filter(({ name }) => refSearchMatches(name, query));
+  const exact = (ref: VcsRef) =>
+    ref.name.toLowerCase() === normalizedQuery ||
+    (ref.isRemote === true &&
+      ref.remoteName !== undefined &&
+      ref.name.toLowerCase() === `${ref.remoteName.toLowerCase()}/${normalizedQuery}`);
+  // Exact names must stay visible even when substring matches fill the first page.
+  return [...matches.filter(exact), ...matches.filter((ref) => !exact(ref))];
 }
 
 function paginateBranches(input: {
@@ -3356,7 +3361,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       {
         allowNonZeroExit: true,
       },
-    ).pipe(Effect.map((result) => result.exitCode === 0));
+    ).pipe(
+      Effect.flatMap((result) =>
+        result.exitCode === 0 || result.exitCode === 1
+          ? Effect.succeed(result.exitCode === 0)
+          : Effect.fail(
+              new GitCommandError({
+                operation: "GitVcsDriver.remoteBranchExists",
+                command: "git show-ref",
+                cwd: input.cwd,
+                detail: "Failed to read the remote branch reference.",
+                cause: result,
+              }),
+            ),
+      ),
+    );
 
   const remoteExists: GitVcsDriver.GitVcsDriver["Service"]["remoteExists"] = (input) =>
     executeGit(

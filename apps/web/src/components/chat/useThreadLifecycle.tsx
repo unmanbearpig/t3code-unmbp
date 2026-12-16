@@ -1,3 +1,4 @@
+import { isFiledAsSettled } from "@t3tools/client-runtime/state/thread-settled";
 import { type M, msg, useGT, useMessages } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -251,12 +252,11 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   );
   const activeThreadWokeVisible = isThreadWokeUnseen({
     wokeAt: activeThreadWokeAt,
-    settled: activeThreadShell?.settledOverride === "settled",
+    settled: isFiledAsSettled(activeThreadShell),
     lastVisitedAt: activeThreadLastVisitedAt,
     latestRunCompletedAt: activeLatestRun?.completedAt ?? null,
   });
-  const activeThreadSettled =
-    serverConfigLoaded && activeThreadShell?.settledOverride === "settled";
+  const activeThreadSettled = serverConfigLoaded && isFiledAsSettled(activeThreadShell);
   const unsettleThreadMutation = useOrchestrationCommand(
     threadEnvironment.unsettle,
     { reportFailure: false },
@@ -686,6 +686,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     <SettledThreadStatusLine
       settledAt={settledAt}
       isUnsettling={isUnsettling}
+      settlesWhenIdle={activeThreadShell?.settleWhenIdleAt != null}
       actionDisabled={!canTriageThread || isUnsettling}
       onAction={() => void handleUnsettleActiveThreadStable()}
     />

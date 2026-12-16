@@ -1,3 +1,4 @@
+import { isFiledAsSettled } from "@t3tools/client-runtime/state/thread-settled";
 import {
   adjacentGroupMembers,
   threadGroupIcons,
@@ -17,7 +18,10 @@ import {
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadConnectionStatus,
+  resolveThreadProviderStack,
+} from "@t3tools/client-runtime/state/models";
 import {
   filterSearchableThreads,
   threadSearchMatchKey,
@@ -306,6 +310,8 @@ export function getThreadListOrderedSection(input: {
     const snoozed = effectiveSnoozed(thread, { now: input.now });
     const settled =
       thread.settledOverride === "settled" &&
+      (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
+      isFiledAsSettled(thread) &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
     return (
       resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null }) ===
@@ -509,6 +515,8 @@ function resolveThreadListItemTimeLabel(
 ): string {
   const { thread, variant, snoozed } = item;
   if (showSnoozeWakeLabel) return "";
+  if (variant === "slim" && resolveThreadConnectionStatus(thread) !== null) return "Disconnected";
+  if (thread.settleWhenIdleAt != null) return "Working";
   if (
     variant !== "slim" &&
     (resolveThreadListRowStatus(thread) !== "ready" ||
@@ -803,8 +811,9 @@ export function buildThreadListItems(input: {
   const orderedPinned = adjacentGroupMembers(
     applyPendingThreadOrder(partition.pinnedThreads, "pinned", pending),
   );
+  // The working shelf's inbox order keeps manual reorders, so pending moves apply to it too.
   const orderedActive =
-    projectFolders !== null || workingShelfEnabled
+    projectFolders !== null
       ? partition.activeThreads
       : adjacentGroupMembers(
           applyPendingThreadOrder(partition.activeThreads, "active", pending),

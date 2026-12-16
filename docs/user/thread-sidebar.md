@@ -89,6 +89,8 @@ On web and desktop, set **Settings → General → Project order** to **Manual**
 | **Snooze**  | Defer until later    | Hides until wake time (thread keeps working in the background). Wakes early on approvals, questions, errors, or new messages.                  |
 | **Archive** | Out of the way       | Leaves sidebar and search; lives in **Settings → Archive**. Refuses new messages (including from agents and scheduled tasks) until unarchived. |
 
+You can settle a thread while the agent or its subagents are still working, or ask an agent to settle its own thread as its last step. It moves to **Settled** as **Working** and settles quietly when that work finishes (a dev server it left running does not hold it back). Sending a message, un-settling, pinning, snoozing, or dragging it back to Active cancels this; a question, approval request, failure, or stopped turn brings it back to Active.
+
 > Tip: If a scheduled task targets a thread, settle it instead of archiving—archiving causes scheduled runs to fail.
 
 ### Settlement rules and hooks

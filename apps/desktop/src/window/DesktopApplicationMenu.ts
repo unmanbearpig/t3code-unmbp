@@ -349,7 +349,13 @@ export const make = Effect.gen(function* () {
           },
           { role: "delete", label: m(msg({ context: "Edit menu item" })`Delete`) },
           { type: "separator" },
-          { role: "selectAll", label: m(msg({ context: "Edit menu item" })`Select All`) },
+          // On Linux let Chromium dispatch Ctrl-A to the focused editor first.
+          // Native text fields still select all; Emacs composers can move instead.
+          {
+            role: "selectAll",
+            label: m(msg({ context: "Edit menu item" })`Select All`),
+            registerAccelerator: environment.platform !== "linux",
+          },
           ...(environment.platform === "darwin"
             ? [
                 { type: "separator" as const },

@@ -9,7 +9,9 @@ import {
   type ServerConfig,
   type ServerConfigStreamEvent,
 } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts";
 import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
+import { providerCatalogRevision } from "@t3tools/shared/reconnectSnapshots";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 
@@ -159,6 +161,9 @@ export function expandServerConfigStreamEvent(
           event.config.keybindingsOverridesOnly === true
             ? { ...expanded, keybindings: mergeWithDefaultKeybindings(expanded.keybindings) }
             : expanded,
+        ...(event.cachedProviderCatalogs === undefined
+          ? {}
+          : { cachedProviderCatalogs: event.cachedProviderCatalogs }),
       };
     }
     case "keybindingsUpdated":
@@ -205,13 +210,52 @@ export function expandServerConfigStreamEvent(
   }
 }
 
+/**
+ * Fills catalogs the server left out because the client reported matching revisions. Returns the
+ * event unchanged, marker included, when a retained catalog is missing or no longer matches.
+ */
+export function restoreCachedProviderCatalogs(
+  event: ServerConfigStreamEvent,
+  retained: ReadonlyArray<ServerProvider> | undefined,
+): ServerConfigStreamEvent {
+  if (event.type !== "snapshot" || event.cachedProviderCatalogs === undefined) return event;
+  if (retained === undefined) return event;
+  const cached = new Map(retained.map((item) => [item.instanceId, item]));
+  const providers: ServerProvider[] = [];
+  for (const provider of event.config.providers) {
+    const expected = event.cachedProviderCatalogs[provider.instanceId];
+    if (expected === undefined) {
+      providers.push(provider);
+      continue;
+    }
+    const previous = cached.get(provider.instanceId);
+    if (previous === undefined || providerCatalogRevision(previous) !== expected) return event;
+    providers.push({
+      ...provider,
+      models: previous.models,
+      skills: previous.skills,
+      slashCommands: previous.slashCommands,
+    });
+  }
+  return { version: 1, type: "snapshot", config: { ...event.config, providers } };
+}
+
 export function applyServerConfigProjection(
   current: Option.Option<ServerConfigProjection>,
   rawEvent: ServerConfigStreamEvent,
+  requestedCatalogs?: ReadonlyArray<ServerProvider>,
 ): Option.Option<ServerConfigProjection> {
   const event = expandServerConfigStreamEvent(rawEvent, Option.getOrUndefined(current)?.config);
   switch (event.type) {
     case "snapshot": {
+      const restored = restoreCachedProviderCatalogs(
+        event,
+        requestedCatalogs ?? Option.getOrUndefined(current)?.config.providers,
+      );
+      if (restored.type !== "snapshot" || restored.cachedProviderCatalogs !== undefined) {
+        return Option.none();
+      }
+      const providers = restored.config.providers;
       // Wire snapshots never contain published themes. Keep the previous set
       // until the server sends its authoritative theme event.
       const carriedThemes = Option.isSome(current)
@@ -230,7 +274,7 @@ export function applyServerConfigProjection(
         ...event.config,
         providers: withHeldProviderCatalogs(
           Option.getOrUndefined(current)?.config.providers,
-          event.config.providers,
+          providers,
         ),
         ...(carriedThemes === undefined ? {} : { environmentThemes: carriedThemes }),
         ...(carriedSources === undefined ? {} : { usageLimitSources: carriedSources }),

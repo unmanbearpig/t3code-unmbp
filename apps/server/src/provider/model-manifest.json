@@ -124,6 +124,7 @@
   ],
   "currentModels": {
     "codex": [
+      "gpt-6.2-astra",
       "gpt-6.3-astra",
       "gpt-6.2-sol",
       "gpt-6.1-terra",
@@ -149,12 +150,23 @@
       "profiles": {},
       "models": [
         {
+          "slug": "gpt-6.2-sol",
+          "name": "GPT-6.2 Sol",
+          "status": "current",
+          "adapter": { "codex": { "minVersion": "0.166.0" } }
+        },
+        {
+          "slug": "gpt-6.2-astra",
+          "name": "GPT-6.2 Astra",
+          "status": "current",
+          "adapter": { "codex": { "minVersion": "0.166.0" } }
+        },
+        {
           "slug": "gpt-6.3-astra",
           "name": "GPT-6.3 Astra",
           "status": "current",
           "adapter": { "codex": { "minVersion": "0.177.3" } }
         },
-        { "slug": "gpt-6.2-sol", "name": "GPT-6.2 Sol", "status": "current" },
         { "slug": "gpt-6.1-terra", "name": "GPT-6.1 Terra", "status": "current" },
         {
           "slug": "gpt-6-luna",
@@ -162,7 +174,6 @@
           "status": "current",
           "adapter": { "codex": { "minVersion": "0.155.0" } }
         },
-        { "slug": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "status": "legacy" },
         {
           "slug": "gpt-6.1-sol",
           "name": "GPT-6.1 Sol",

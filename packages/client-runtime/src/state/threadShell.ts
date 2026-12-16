@@ -1037,6 +1037,7 @@ export function createEnvironmentThreadShellAtoms(input: {
           (thread, index) =>
             thread.environmentId === next[index]?.environmentId &&
             thread.id === next[index]?.id &&
+            thread.connectionPhase === next[index]?.connectionPhase &&
             thread.title === next[index]?.title &&
             thread.hasPendingApprovals === next[index]?.hasPendingApprovals,
         )

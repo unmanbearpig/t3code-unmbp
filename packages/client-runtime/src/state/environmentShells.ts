@@ -1,5 +1,6 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+import { projectSnapshotRevision } from "@t3tools/shared/reconnectSnapshots";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type EnvironmentId,
@@ -801,6 +802,19 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         } else {
           yield* armSyncWatchdog(subscription.session, subscription.attemptId);
         }
+        const session = subscription.session;
+        if (!session.comparison || !matchedItems.some((item) => item.kind === "synchronized"))
+          return;
+        const current = yield* SubscriptionRef.get(state);
+        const active = yield* SubscriptionRef.get(supervisor.session);
+        if (
+          Option.isSome(active) &&
+          active.value === session &&
+          current.status === "live" &&
+          Option.isSome(current.snapshot)
+        ) {
+          yield* session.comparison.synchronized(current.snapshot.value);
+        }
       }),
     );
   });
@@ -1218,6 +1232,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         }
 
         const current = yield* SubscriptionRef.get(state);
+        const resuming =
+          Option.isSome(current.snapshot) && (resumingHeldRows || loaded?.kind === "snapshot");
+        session.comparison?.shellRequest(resuming && session.snapshotReuse !== false);
         const subscribeInput: ShellSubscribeInput =
           Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")
             ? { ...omission, requestCompletionMarker: true as const }
@@ -1230,6 +1247,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
                 ...(loaded?.kind === "snapshot" && loaded.projectIdentities !== undefined
                   ? { knownProjectIdentities: loaded.projectIdentities }
                   : {}),
+                ...(session.snapshotReuse === false
+                  ? {}
+                  : { projectsRevision: projectSnapshotRevision(current.snapshot.value.projects) }),
                 ...omission,
                 requestCompletionMarker: true as const,
               };

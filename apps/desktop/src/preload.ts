@@ -1,4 +1,5 @@
 import type {
+  DesktopLeaderInput,
   DesktopBridge,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewFindResultEvent,
@@ -290,6 +291,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
   writeClipboardPng: (png: Uint8Array) =>
     ipcRenderer.invoke(IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL, png),
+  isLocalTerminalEnvironment: (target) =>
+    ipcRenderer.invoke(IpcChannels.IS_LOCAL_TERMINAL_ENVIRONMENT_CHANNEL, target),
+  openInTerminal: (input) => ipcRenderer.invoke(IpcChannels.OPEN_IN_TERMINAL_CHANNEL, input),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   appleSpeech: {
@@ -565,6 +569,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
           mimeType,
           data,
         }),
+    },
+    configureLeader: (config) =>
+      ipcRenderer.invoke(IpcChannels.PREVIEW_LEADER_CONFIG_CHANNEL, config),
+    onLeaderInput: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, input: DesktopLeaderInput) => {
+        listener(input);
+      };
+      ipcRenderer.on(IpcChannels.PREVIEW_LEADER_INPUT_CHANNEL, handler);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.PREVIEW_LEADER_INPUT_CHANNEL, handler);
+      };
     },
     onStateChange: (listener) => {
       const wrappedListener = (

@@ -1,3 +1,4 @@
+import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import {
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
@@ -17,7 +18,6 @@ import {
 import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
 import { createOutdatedServerUpdateCommand } from "@t3tools/client-runtime/state/outdatedServerUpdate";
 import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
-import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -136,7 +136,7 @@ export function createShortcutKeybindingsAtom(input: {
   const customAtom = Atom.make((get) => {
     if (get(input.primaryEnvironmentIdAtom) !== null) {
       // A primary stays authoritative while its config loads.
-      return get(input.primaryConfigAtom)?.keybindings ?? null;
+      return get(input.primaryConfigAtom) ?? null;
     }
     const environments = get(input.environmentsAtom);
     const localEnvironmentId = get(input.localEnvironmentIdAtom);
@@ -145,10 +145,16 @@ export function createShortcutKeybindingsAtom(input: {
       local !== undefined && isConnectedWithConfig(local)
         ? local
         : [...environments.values()].find(isConnectedWithConfig);
-    return source?.serverConfig?.keybindings ?? null;
+    return source?.serverConfig ?? null;
   });
+  const bindings = Atom.make((get) => get(customAtom)?.keybindings ?? null);
+  const supportsLeader = Atom.make(
+    (get) => get(customAtom)?.environment?.capabilities.leaderKeybindings === true,
+  );
   return Atom.make((get): ServerConfig["keybindings"] =>
-    mergeWithDefaultKeybindings(get(customAtom) ?? []),
+    mergeWithDefaultKeybindings(get(bindings) ?? [], {
+      leaderBindingsSupported: get(supportsLeader),
+    }),
   );
 }
 

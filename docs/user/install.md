@@ -78,7 +78,9 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code) (QR codes are also in **Settings → About → Mobile app**). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
 
 - Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
-- If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
+- **Diagnostics**: Open **Settings → Diagnostics** to copy a report when something goes wrong. Every mobile build keeps a local activity and JavaScript error log (up to 500 entries for 7 days, survives restarts, clearable there). Builds with app updates enabled also include startup crash records; after a crash, open Diagnostics on the next successful launch. Read the report before sharing it in a GitHub issue, since error messages can quote values from the app.
+- **Slow reconnects**: In Diagnostics, expand a recent connection. The phone keeps the last 200 connection records locally (background time, connection stages, and the visible thread's catch-up result). **Copy connection log** or **Share connection log** exports them as JSON without credentials, addresses, or thread content; **Clear connection log** removes them.
+- **Performance**: Diagnostics also measures startup, foreground JavaScript scheduling delays (excluding background time), cache work, RPC requests, and incoming data processing. Connection-log exports include current-process timing summaries, device context, and retained slow measurements from recent sessions. Percentiles use the latest 128 measurements per operation. Clearing the activity log also resets performance measurements.
 
 ## Providers
 

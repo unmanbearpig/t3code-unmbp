@@ -1,4 +1,9 @@
-import { KeybindingRule, KeybindingsConfig } from "@t3tools/contracts";
+import {
+  type KeybindingCommand,
+  KeybindingRule,
+  KeybindingsConfig,
+  MAX_KEYBINDINGS_COUNT,
+} from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { assertFailure } from "@effect/vitest/utils";
@@ -49,6 +54,10 @@ const readKeybindingsConfig = (configPath: string) =>
     const rawConfig = yield* fileSystem.readFileString(configPath);
     return yield* decodeKeybindingsConfigJson(rawConfig);
   });
+
+function defaultRulesFor(...commands: ReadonlyArray<KeybindingCommand>) {
+  return SharedKeybindings.DEFAULT_KEYBINDINGS.filter((rule) => commands.includes(rule.command));
+}
 
 it.layer(NodeServices.layer)("keybindings", (it) => {
   it.effect("parses shortcuts including plus key", () =>
@@ -109,6 +118,40 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         },
       });
     }),
+  );
+
+  it.effect("persists leader modifiers and migrates untouched defaults only once", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "mod+shift+]", command: "thread.next" },
+        { key: "alt+p", command: "thread.previous" },
+      ]);
+      const service = yield* Keybindings.Keybindings;
+      yield* service.syncDefaultKeybindingsOnStartup;
+      const migrated = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.isTrue(migrated.some((rule) => rule.key === "leader+n"));
+      assert.isFalse(migrated.some((rule) => rule.key === "leader+p"));
+      yield* service.removeKeybindingRule({ key: "leader+n", command: "thread.next" });
+      yield* service.syncDefaultKeybindingsOnStartup;
+      assert.isFalse(
+        (yield* readKeybindingsConfig(keybindingsConfigPath)).some(
+          (rule) => rule.key === "leader+n",
+        ),
+      );
+      const result = yield* service.upsertKeybindingRule({
+        key: "leader+shift+n",
+        command: "thread.next",
+      });
+      assert.isTrue(
+        result.keybindings.some(
+          (rule) =>
+            rule.command === "thread.next" &&
+            "leader" in rule.shortcut &&
+            rule.shortcut.leader.shiftKey,
+        ),
+      );
+    }).pipe(Effect.provide(layerKeybindings())),
   );
 
   it.effect("bootstraps default keybindings when config file is missing", () =>
@@ -199,10 +242,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         },
       ]);
       assert.deepEqual(
-        configState.keybindings
-          .filter((entry) => entry.command === "commandPalette.toggle")
-          .map((entry) => entry.shortcut.key),
-        ["k"],
+        configState.keybindings.filter((entry) => entry.command === "commandPalette.toggle"),
+        SharedKeybindings.compileResolvedKeybindingsConfig(
+          defaultRulesFor("commandPalette.toggle"),
+        ),
       );
     }).pipe(Effect.provide(layerKeybindings())),
   );
@@ -244,7 +287,10 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         const configState = yield* keybindings.loadConfigState;
         assert.deepEqual(
           configState.keybindings
-            .filter((entry) => entry.shortcut.key === "b" && entry.shortcut.shiftKey)
+            .filter(
+              (entry) =>
+                "key" in entry.shortcut && entry.shortcut.key === "b" && entry.shortcut.shiftKey,
+            )
             .map((entry) => entry.command),
           ["threadPanel.toggle", "script.custom-panel.run", "script.custom-composer.run"],
         );
@@ -330,7 +376,9 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       yield* keybindings.syncDefaultKeybindingsOnStartup;
 
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
-      assert.isFalse(persisted.some((entry) => entry.command === "terminal.toggle"));
+      assert.isFalse(
+        persisted.some((entry) => entry.command === "terminal.toggle" && entry.key === "mod+j"),
+      );
       assert.isTrue(persisted.some((entry) => entry.command === "script.custom-action.run"));
       assert.deepEqual(JSON.parse(yield* fs.readFileString(keybindingsConfigPath)).at(-1), custom);
 
@@ -414,8 +462,8 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       const keybindings = yield* Keybindings.Keybindings;
       const target = { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" } as const;
-      const sibling = { ...target, key: "mod+n" };
-      const unrelated = { ...sibling, command: "threadPanel.toggle" } as const;
+      const siblings = defaultRulesFor(target.command).filter((rule) => rule.key !== target.key);
+      const unrelated = { ...target, key: "mod+n", command: "threadPanel.toggle" } as const;
       yield* writeKeybindingsConfig(keybindingsConfigPath, [unrelated]);
 
       const replacement = { ...target, key: "f8" };
@@ -426,7 +474,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const relevant = (rule: (typeof saved.keybindings)[number]) =>
         rule.command === target.command || rule.command === unrelated.command;
       const expected = SharedKeybindings.compileResolvedKeybindingsConfig([
-        sibling,
+        ...siblings,
         unrelated,
         replacement,
       ]);
@@ -468,8 +516,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.deepEqual(
         saved.keybindings.filter((rule) => rule.command === added.command),
         SharedKeybindings.compileResolvedKeybindingsConfig([
-          { key: "mod+n", command: added.command, when: "!terminalFocus" },
-          { key: "mod+shift+o", command: added.command, when: "!terminalFocus" },
+          ...defaultRulesFor(added.command),
           added,
         ]),
       );
