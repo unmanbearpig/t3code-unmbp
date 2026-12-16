@@ -491,7 +491,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
       const keybindings = yield* Keybindings.Keybindings;
       const reset = { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" } as const;
-      const sibling = { ...reset, key: "mod+n" };
+      const siblings = defaultRulesFor(reset.command).filter((rule) => rule.key !== reset.key);
       yield* writeKeybindingsConfig(keybindingsConfigPath, []);
 
       const saved = yield* keybindings.upsertKeybindingRule({
@@ -500,7 +500,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       });
       assert.deepEqual(
         saved.keybindings.filter((rule) => rule.command === reset.command),
-        SharedKeybindings.compileResolvedKeybindingsConfig([sibling, reset]),
+        SharedKeybindings.compileResolvedKeybindingsConfig([...siblings, reset]),
       );
     }).pipe(Effect.provide(layerKeybindings())),
   );
