@@ -813,7 +813,7 @@ export function resolveSidebarThreadStatus(
   const isWoke =
     wokeAtDate !== null &&
     (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
-    thread.settledOverride !== "settled";
+    !isFiledAsSettled(thread);
   const topStatus =
     status === "connecting" || status === "reconnecting" || status === "offline"
       ? {
