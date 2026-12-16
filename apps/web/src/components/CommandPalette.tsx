@@ -2,6 +2,10 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
+import { registerLeaderShortcutHandler } from "~/appShortcutEvents";
+
+import { isFiledAsSettled } from "@t3tools/client-runtime/state/thread-settled";
+
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -141,6 +145,7 @@ import { useScratchProject } from "../hooks/useScratchProject";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
+import { useExternalTerminal } from "../hooks/useExternalTerminal";
 import { useNewProject } from "../hooks/useNewProject";
 import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
@@ -938,6 +943,7 @@ function OpenCommandPaletteDialog(props: {
   const currentProjectEnvironmentId =
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
+  const externalTerminal = useExternalTerminal();
   const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
   const supportsTriage = (environmentId: EnvironmentId | null) =>
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
@@ -1053,7 +1059,7 @@ function OpenCommandPaletteDialog(props: {
       : null;
     const now = new Date().toISOString();
     const openableThreads = threads.filter(
-      (thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }),
+      (thread) => !isFiledAsSettled(thread) && !effectiveSnoozed(thread, { now }),
     );
     const latestThread = groupedProjectKeys
       ? (sortThreads(
@@ -1981,6 +1987,17 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(themeEditorItem);
 
+  if (externalTerminal.available) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-external-terminal",
+      searchTerms: ["terminal", "foot", "kitty", "alacritty", "shell", "window"],
+      title: "Open external terminal",
+      icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "terminal.openExternal",
+      run: externalTerminal.open,
+    });
+  }
   if (boringSidebarEnabled !== null) {
     actionItems.push({
       kind: "action",
@@ -2425,7 +2442,7 @@ function OpenCommandPaletteDialog(props: {
         existing.id,
         clientSettings.sidebarThreadSortOrder,
       );
-      if (latestThread && latestThread.settledOverride !== "settled") {
+      if (latestThread && !isFiledAsSettled(latestThread)) {
         await navigate({
           to: "/$environmentId/$threadId",
           params: buildThreadRouteParams(
@@ -3291,6 +3308,7 @@ function OpenCommandPaletteDialog(props: {
       const claimTab = () => {
         (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
         event.preventDefault();
+        event.stopPropagation();
       };
       if (highlightedItemValue === "browse:up") {
         claimTab();
@@ -3378,6 +3396,28 @@ function OpenCommandPaletteDialog(props: {
       );
     });
   }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the command palette keyboard handler until unmount
+  useEffect(() =>
+    registerLeaderShortcutHandler((event) => {
+      const command = resolveShortcutCommand(event, keybindings, {
+        context: { modelPickerOpen: false },
+      });
+      if (command === "thread.copyReference") {
+        event.preventDefault();
+        if (activeThreadReferenceCopyTarget === null) return;
+        setOpen(false);
+        void copyActiveThreadReference();
+        return;
+      }
+      if (threadJumpIndexFromCommand(command ?? "") === null) return;
+      event.preventDefault();
+      const matchingItem = displayedGroups
+        .flatMap((group) => group.items)
+        .find((item) => item.shortcutCommand === command);
+      if (matchingItem) executeItem(matchingItem);
+    }, true),
+  );
 
   const handleOpenProjectFromFileManager = async () => {
     if (!canOpenProjectFromFileManager || isPickingProjectFolder) {

@@ -1,3 +1,4 @@
+import * as ReconnectComparisonStore from "./diagnostics/ReconnectComparisonStore.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -40,6 +41,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
+import { omitCachedProviderCatalogs } from "./reconnectSnapshots.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
   AcpRegistryOperationError,
@@ -834,7 +836,19 @@ const withCompactServerConfigStream = (options: {
               ? {}
               : { modelCapabilityProfiles: compactedProviders.modelCapabilityProfiles }),
           };
-          return [nextSettings, [{ version: 1, type: "compactSnapshot", config: compactConfig }]];
+          return [
+            nextSettings,
+            [
+              {
+                version: 1,
+                type: "compactSnapshot",
+                config: compactConfig,
+                ...(event.cachedProviderCatalogs === undefined
+                  ? {}
+                  : { cachedProviderCatalogs: event.cachedProviderCatalogs }),
+              },
+            ],
+          ];
         }
         case "keybindingsUpdated": {
           if (!options.keybindingsOverridesOnly) return [lastSentSettings, [event]];
@@ -1784,6 +1798,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     readonly afterSequence?: number;
     readonly httpSnapshotFallback?: true;
     readonly knownProjectIdentities?: string;
+    readonly projectsRevision?: string;
     readonly requestCompletionMarker?: boolean;
     readonly omitIdleSubagents?: boolean;
     readonly omitOlderSettled?: boolean;
@@ -1990,14 +2005,18 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
           resolvedRepositoryIdentityRoots: loaded.resolvedRepositoryIdentityRoots,
         }),
       );
-    const initialEnrichmentItems = (loaded: {
-      readonly snapshot: OrchestrationV2ShellSnapshot;
-      readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
-    }) =>
+    const initialEnrichmentItems = (
+      loaded: {
+        readonly snapshot: OrchestrationV2ShellSnapshot;
+        readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
+      },
+      projectsRevision: string | undefined,
+    ) =>
       rpcInitialItems(
         shellStreamItemsFromResumeSnapshot({
           snapshot: loaded.snapshot,
           resolvedRepositoryIdentityRoots: loaded.resolvedRepositoryIdentityRoots,
+          projectsRevision,
         }),
       );
     // Drain initial frames before merging enrichment with live events so marked refreshes cannot precede the initial frame.
@@ -2089,14 +2108,17 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       }
       const loaded = yield* Fiber.join(projectMetadata);
       return composeShellStreamWithEnrichment({
-        initial: initialEnrichmentItems({
-          snapshot: loaded.snapshot,
-          resolvedRepositoryIdentityRoots: resumeIdentityRoots({
-            projects: loaded.snapshot.projects,
-            resolvedRepositoryIdentityRoots: loaded.resolvedRepositoryIdentityRoots,
-            knownProjectIdentities: input.knownProjectIdentities,
-          }),
-        }),
+        initial: initialEnrichmentItems(
+          {
+            snapshot: loaded.snapshot,
+            resolvedRepositoryIdentityRoots: resumeIdentityRoots({
+              projects: loaded.snapshot.projects,
+              resolvedRepositoryIdentityRoots: loaded.resolvedRepositoryIdentityRoots,
+              knownProjectIdentities: input.knownProjectIdentities,
+            }),
+          },
+          input.projectsRevision,
+        ),
         tail: completionThenLive(highWater, replayed),
         enrichment: enrichmentRefreshes,
       });
@@ -2783,7 +2805,10 @@ export const layerServerConfigWsRpc = (options: {
               );
               const events = Stream.concat(
                 rpcInitialItems([
-                  { version: 1 as const, type: "snapshot" as const, config: initialConfig },
+                  omitCachedProviderCatalogs(
+                    { version: 1, type: "snapshot", config: initialConfig },
+                    input.providerCatalogRevisions,
+                  ),
                 ]),
                 input.providerStatusDeltas === true || input.checkStampDeltas === true
                   ? updates.pipe(
@@ -3449,6 +3474,7 @@ const layerWsRpc = (
           true,
         );
         const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
+        const comparisonStore = yield* ReconnectComparisonStore.ReconnectComparisonStore;
         const triage = yield* TriageService.TriageService;
         const hostResources = yield* HostResources.HostResources;
         const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
@@ -4343,6 +4369,8 @@ const layerWsRpc = (
           [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
           [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
           [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
+          [WS_METHODS.serverRecordReconnectComparison]: (input) =>
+            comparisonStore.record(input.records),
           [WS_METHODS.cloudGetRelayClientStatus]: (_input) => relayClient.resolve,
           [WS_METHODS.cloudInstallRelayClient]: (_input) =>
             Stream.callback<RelayClientInstallProgressEvent, RelayClientInstallFailedError>(

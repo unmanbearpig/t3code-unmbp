@@ -413,6 +413,7 @@ interface ActivePiTurn {
   latestCompactionAfterTokens: number | null;
   lastLiveUsedTokens: number | null;
   lastMessageUsage: PiMessageTokenUsage | undefined;
+  lastCacheWriteAt?: string | undefined;
   /** Summed over the turn's assistant messages; `counted` of `messages` reported their tokens. */
   readonly usage: {
     messages: number;
@@ -1218,7 +1219,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
        */
       const reportLiveUsage =
         /* Provider events include streaming deltas; avoid a span for each update. */
-        Effect.fnUntraced(function* (turn: ActivePiTurn, usage: unknown) {
+        Effect.fnUntraced(function* (turn: ActivePiTurn, usage: unknown, finalMessage = false) {
           const usedTokens = nonNegativeInteger(usage, "totalTokens");
           if (usedTokens !== undefined && usedTokens > 0) {
             turn.lastMessageUsage = piMessageTokenUsage(usage);
@@ -1226,7 +1227,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
           if (
             usedTokens === undefined ||
             usedTokens === 0 ||
-            usedTokens === turn.lastLiveUsedTokens ||
+            (usedTokens === turn.lastLiveUsedTokens && !finalMessage) ||
             contextWindow === null ||
             contextWindow === 0
           ) {
@@ -1234,19 +1235,23 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
           }
           turn.lastLiveUsedTokens = usedTokens;
           const updatedAt = yield* DateTime.now;
+          const cacheWriteAt =
+            (nonNegativeInteger(usage, "cacheWrite") ?? 0) > 0
+              ? DateTime.formatIso(updatedAt)
+              : turn.lastCacheWriteAt;
+          const tokenUsage = {
+            usedTokens,
+            maxTokens: contextWindow,
+            ...turn.lastMessageUsage,
+            ...(cacheWriteAt === undefined ? {} : { lastCacheWriteAt: cacheWriteAt }),
+            updatedAt: DateTime.formatIso(updatedAt),
+          };
+          turn.lastCacheWriteAt = cacheWriteAt;
           yield* emit({
             type: "provider_turn.updated",
             driver: PI_PROVIDER,
             threadId: turn.turnInput.threadId,
-            providerTurn: {
-              ...turn.providerTurn,
-              tokenUsage: {
-                usedTokens,
-                maxTokens: contextWindow,
-                ...turn.lastMessageUsage,
-                updatedAt: DateTime.formatIso(updatedAt),
-              },
-            },
+            providerTurn: { ...turn.providerTurn, tokenUsage },
           });
         });
 
@@ -2691,6 +2696,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             }
             if (turn === null) return;
             if (recordString(message, "role") !== "assistant") return;
+            yield* reportLiveUsage(turn, recordField(message, "usage"), true);
             yield* completeOpenStreamItems(turn);
             const reportedProvider = recordString(message, "provider");
             const reportedModelId = recordString(message, "model");

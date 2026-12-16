@@ -79,6 +79,9 @@ vi.mock("../hooks/useScratchProject", () => ({
     scratchWorkspaceRootFor: () => null,
   }),
 }));
+vi.mock("../hooks/useExternalTerminal", () => ({
+  useExternalTerminal: () => ({ available: false, open: async () => undefined }),
+}));
 vi.mock("../hooks/useHandleNewThread", () => ({
   useHandleNewThread: () => ({
     activeDraftThread: null,

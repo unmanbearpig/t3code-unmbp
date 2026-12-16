@@ -20,6 +20,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { projectSnapshotRevision } from "@t3tools/shared/reconnectSnapshots";
 
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -585,6 +586,46 @@ describe("shellStreamItemsFromInitialSnapshot", () => {
     expect(resumed).toHaveLength(1);
     expect(resumed[0]?.resolvedRepositoryIdentityRoots).toEqual(["/workspace/a"]);
   });
+
+  it.each(["absent", "match", "untrimmed", "stale"] as const)(
+    "resumes with the enrichment frame unless the client's %s project hash matches",
+    (mode) => {
+      const project = (id: string, title: string) => ({
+        id,
+        title,
+        workspaceRoot: `/workspace/${id.slice(-1)}`,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: "2026-11-07T00:00:00.000Z",
+        updatedAt: "2026-11-07T00:00:00.000Z",
+      });
+      const received = [project("project-b", "B"), project("project-a", "A")];
+      const snapshot = {
+        ...emptyShellSnapshot,
+        // The client only ever sees the trimmed title the wire encoding sends.
+        projects: mode === "untrimmed" ? [received[0], project("project-a", "A ")] : received,
+      } as unknown as OrchestrationV2ShellSnapshot;
+      const items = shellStreamItemsFromResumeSnapshot({
+        snapshot,
+        resolvedRepositoryIdentityRoots: ["/workspace/a"],
+        ...(mode === "absent"
+          ? {}
+          : {
+              projectsRevision:
+                mode === "stale"
+                  ? "stale"
+                  : projectSnapshotRevision(
+                      [
+                        ...received,
+                      ].toReversed() as unknown as OrchestrationV2ShellSnapshot["projects"],
+                    ),
+            }),
+      });
+      expect(items.map((item) => item.resolvedRepositoryIdentityRoots)).toEqual(
+        mode === "match" || mode === "untrimmed" ? [] : [["/workspace/a"]],
+      );
+    },
+  );
 });
 
 describe("composeShellStreamWithEnrichment", () => {

@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
+import { ReconnectComparison, type SessionObservation } from "../connection/reconnectComparison.ts";
 import {
   applyServerProviderCheckStamps,
   applyServerProviderDeltas,
@@ -28,6 +29,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Latch from "effect/Latch";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -58,11 +60,14 @@ import {
 import {
   applyServerConfigProjection,
   expandServerConfigStreamEvent,
+  restoreCachedProviderCatalogs,
   type ServerConfigProjection,
   withoutEnvironmentThemes,
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
 import { recordServerClock } from "../clock.ts";
+import * as Persistence from "../platform/persistence.ts";
+import { providerCatalogRevision } from "@t3tools/shared/reconnectSnapshots";
 
 const SOCKET_OPEN_TIMEOUT = "15 seconds";
 const DEFAULT_PING_INTERVAL = Duration.seconds(5);
@@ -168,6 +173,8 @@ function withIdleOnlyClientPings(
 }
 
 export interface RpcSession {
+  readonly snapshotReuse?: boolean;
+  readonly comparison?: SessionObservation;
   readonly client: WsRpcProtocolClient;
   readonly initialConfig: Effect.Effect<ServerConfig, ConnectionAttemptError>;
   readonly subscribeServerConfig: (
@@ -315,6 +322,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   options: RpcSessionOptions = {},
 ) {
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
+  const comparison = yield* ReconnectComparison;
   const keybindingsOverridesOnly =
     options.omitKeybindings !== true && options.keybindingsOverridesOnly === true;
   const serverConfigInputFor = (target: ConnectionTarget): ServerConfigSubscriptionInput => {
@@ -370,10 +378,31 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     return rest;
   };
 
+  // Catalogs the server last sent each environment, so a reconnect can ask it to skip them.
+  const lastConfigs = new Map<PreparedConnection["environmentId"], ServerConfig>();
+  const configStore = yield* Effect.serviceOption(Persistence.EnvironmentCacheStore);
+
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
     const serverConfigInput = serverConfigInputFor(connection.target);
     const sessionWireSubscriptionInput = normalizedSubscriptionInput(serverConfigInput);
+    const snapshotReuse = comparison?.mode(connection.environmentId) !== "baseline";
+    const observation = comparison?.observe(
+      connection.environmentId,
+      new URL(connection.httpBaseUrl).origin,
+    );
     const via = connection.target._tag === "RelayConnectionTarget" ? "relay" : "direct";
+    const diskConfig =
+      snapshotReuse && !lastConfigs.has(connection.environmentId) && Option.isSome(configStore)
+        ? yield* configStore.value.loadServerConfig(connection.environmentId).pipe(
+            Effect.map(
+              Option.filter(
+                (config) => config.environment.environmentId === connection.environmentId,
+              ),
+            ),
+            Effect.orElseSucceed(() => Option.none<ServerConfig>()),
+            Effect.forkScoped,
+          )
+        : undefined;
     yield* Effect.annotateCurrentSpan({
       "connection.environment.id": connection.environmentId,
     });
@@ -419,6 +448,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const awaitingReply = yield* Latch.make();
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
       const socket = webSocketConstructor(url, options);
+      observation?.socket();
       socket.addEventListener("message", () => {
         inboundFrames += 1;
         awaitingReply.closeUnsafe();
@@ -555,6 +585,16 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       Effect.forkScoped,
     );
     const protocolClient = yield* makeWsRpcProtocolClient.pipe(Effect.provide(protocolContext));
+    const memoryConfig = snapshotReuse
+      ? Option.fromUndefinedOr(lastConfigs.get(connection.environmentId))
+      : Option.none<ServerConfig>();
+    const cachedProviders = !snapshotReuse
+      ? undefined
+      : Option.getOrUndefined(
+          Option.isSome(memoryConfig) || diskConfig === undefined
+            ? memoryConfig
+            : yield* Fiber.join(diskConfig),
+        )?.providers;
     const initialConfigDeferred = yield* Deferred.make<ServerConfig>();
     const serverConfigExit = yield* Deferred.make<
       void,
@@ -570,8 +610,11 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     // An interrupt while the session is not closing came from the server; it ends the subscription.
     let closingSession = false;
     const configRequestedAtMs = yield* Clock.currentTimeMillis;
+    // Catalogs the first snapshot left out for this session to restore; reported to diagnostics.
+    let omittedCatalogCount = 0;
     const openResolvedServerConfigStream = (
       input: ServerConfigSubscriptionInput,
+      requestedCatalogs?: ReadonlyArray<ServerProvider>,
     ): ServerConfigSubscription => {
       // Expand compact snapshots, keybindings, profiles, and settings first, then resolve
       // provider and check-stamp deltas against this stream's own settings, provider, and
@@ -592,10 +635,14 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
               withWireSubscriptionDefaults(requestInput),
             ).pipe(
               Stream.map((wireEvent): ServerConfigStreamEvent | null => {
-                const expanded = expandServerConfigStreamEvent(
+                const unexpanded = expandServerConfigStreamEvent(
                   wireEvent,
                   wireSettings === undefined ? undefined : { settings: wireSettings },
                 );
+                if (unexpanded.type === "snapshot" && requestedCatalogs !== undefined) {
+                  omittedCatalogCount = Object.keys(unexpanded.cachedProviderCatalogs ?? {}).length;
+                }
+                const expanded = restoreCachedProviderCatalogs(unexpanded, requestedCatalogs);
                 if (expanded.type === "snapshot") {
                   wireProviders = expanded.config.providers;
                   wireSettings = expanded.config.settings;
@@ -686,7 +733,20 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         resolvedInput.providerStatusDeltas === true || resolvedInput.checkStampDeltas === true,
       );
     };
-    const serverConfigSource = openResolvedServerConfigStream(serverConfigInput).pipe(
+    const configInput: ServerConfigSubscriptionInput =
+      cachedProviders === undefined
+        ? serverConfigInput
+        : {
+            ...serverConfigInput,
+            providerCatalogRevisions: Object.fromEntries(
+              cachedProviders.map((provider) => [
+                provider.instanceId,
+                providerCatalogRevision(provider),
+              ]),
+            ),
+          };
+    observation?.catalogRequest(Object.keys(configInput.providerCatalogRevisions ?? {}).length);
+    const serverConfigSource = openResolvedServerConfigStream(configInput, cachedProviders).pipe(
       Stream.runForEach((event) =>
         Effect.gen(function* () {
           const isInitialConfig =
@@ -701,6 +761,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             const projection = applyServerConfigProjection(
               Option.map(current, (state) => state.projection),
               event,
+              cachedProviders,
             );
             if (Option.isNone(projection)) {
               return [Option.none<BufferedServerConfigEvent>(), current] as const;
@@ -729,10 +790,28 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
               pressureEvent: event.type === "hostPressureUpdated" ? event : previous?.pressureEvent,
             } satisfies ServerConfigReplayState;
             return [
-              Option.some({ event, replay: next, revision: next.revision }),
+              Option.some({
+                // Subscribers see the catalogs this session restored, never the omission.
+                event:
+                  event.type === "snapshot" && event.cachedProviderCatalogs !== undefined
+                    ? {
+                        version: 1 as const,
+                        type: "snapshot" as const,
+                        config: { ...event.config, providers: projection.value.config.providers },
+                      }
+                    : event,
+                replay: next,
+                revision: next.revision,
+              }),
               Option.some(next),
             ] as const;
           });
+          if (Option.isSome(buffered)) {
+            const config = buffered.value.replay.projection.config;
+            if (snapshotReuse && config.environment.environmentId === connection.environmentId) {
+              lastConfigs.set(connection.environmentId, config);
+            }
+          }
           // Config subscribers wait for readiness and replay the first snapshot from the ref.
           if (!isInitialConfig && Option.isSome(buffered)) {
             yield* PubSub.publish(serverConfigUpdates, buffered.value);
@@ -748,7 +827,20 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 receivedAtMs: yield* Clock.currentTimeMillis,
               });
             }
-            yield* Deferred.succeed(initialConfigDeferred, event.config);
+            if (Option.isNone(buffered)) {
+              return yield* new RpcClientError.RpcClientError({
+                reason: new RpcClientError.RpcClientDefect({
+                  message:
+                    "The server configuration could not restore its cached provider catalogs.",
+                  cause: undefined,
+                }),
+              });
+            }
+            const initial = snapshotReuse
+              ? { ...event.config, providers: buffered.value.replay.projection.config.providers }
+              : event.config;
+            observation?.config(initial, omittedCatalogCount);
+            yield* Deferred.succeed(initialConfigDeferred, initial);
           }
         }),
       ),
@@ -912,6 +1004,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     );
 
     return {
+      snapshotReuse,
+      ...(observation ? { comparison: observation } : {}),
       client: protocolClient,
       initialConfig,
       subscribeServerConfig,

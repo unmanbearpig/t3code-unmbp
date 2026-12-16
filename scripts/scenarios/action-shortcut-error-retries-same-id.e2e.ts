@@ -78,6 +78,7 @@ test(
       config.keybindings.some(
         ({ command, shortcut }) =>
           command === `script.${actionId}.run` &&
+          "key" in shortcut &&
           shortcut.key === "7" &&
           shortcut.shiftKey &&
           shortcut.modKey,

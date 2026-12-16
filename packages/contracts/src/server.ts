@@ -1301,6 +1301,8 @@ export const ServerConfigStreamSnapshotEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("snapshot"),
   config: ServerConfig,
+  /** Clients restore these catalogs from their matching local revisions. */
+  cachedProviderCatalogs: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
 export type ServerConfigStreamSnapshotEvent = typeof ServerConfigStreamSnapshotEvent.Type;
 
@@ -1308,6 +1310,7 @@ export const ServerConfigStreamCompactSnapshotEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("compactSnapshot"),
   config: CompactServerConfig,
+  cachedProviderCatalogs: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 });
 export type ServerConfigStreamCompactSnapshotEvent =
   typeof ServerConfigStreamCompactSnapshotEvent.Type;

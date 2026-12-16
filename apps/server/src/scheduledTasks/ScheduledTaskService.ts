@@ -1573,6 +1573,14 @@ export const layer = Layer.effect(
           boundThreadId === null
             ? yield* Effect.exit(
                 resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
+                  Effect.tap((workspaceStrategy) =>
+                    workspaceStrategy.type === "worktree"
+                      ? threadLaunch.checkWorktreeBase({
+                          projectId: active.projectId,
+                          workspaceStrategy,
+                        })
+                      : Effect.void,
+                  ),
                   Effect.flatMap((workspaceStrategy) =>
                     threadLaunch.launch({
                       commandId,

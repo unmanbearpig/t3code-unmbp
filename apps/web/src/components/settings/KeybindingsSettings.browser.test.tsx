@@ -2,7 +2,7 @@ import "~/index.css";
 
 import { RegistryProvider } from "@effect/atom-react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
@@ -26,6 +26,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
       environmentId: "env",
       label: "Build workstation",
       serverConfig: {
+        environment: { capabilities: { leaderKeybindings: false } },
         keybindings: compileResolvedKeybindingsConfig([
           { command: "composer.sendBackground", key: "mod+alt+enter", when: "false" },
         ]),
@@ -60,6 +61,11 @@ vi.mock(import("./KeybindingsSettings.logic"), async (original) => {
 });
 import { KeybindingsSettingsPanel } from "./KeybindingsSettings";
 
+const existingPill = page.getByRole("button", {
+  name: "Edit shortcut for Sidebar: Toggle: Ctrl+B",
+  exact: true,
+});
+
 it("unassigns a default shortcut and restores its condition when one is assigned again", async () => {
   const mutate = vi.fn(async () => ({ _tag: "Success", value: [] }));
   await vi.mocked(atomCommands.useAtomCommand).withImplementation(
@@ -67,7 +73,12 @@ it("unassigns a default shortcut and restores its condition when one is assigned
     async () => {
       await using screen = await render(<KeybindingsSettingsPanel />);
 
-      await screen.getByRole("button", { name: "Actions for Sidebar: Toggle" }).click();
+      // Sidebar: Toggle also has a Leader+B default row; act on the Ctrl+B one.
+      await expect.element(existingPill).toBeVisible();
+      const row = page.elementLocator(
+        existingPill.element().closest('[data-slot="settings-row"]')!,
+      );
+      await row.getByRole("button", { name: "Actions for Sidebar: Toggle" }).click();
       await screen.getByRole("menuitem", { name: "Unassign" }).click();
       expect(mutate).toHaveBeenLastCalledWith({
         environmentId: "env",
@@ -131,7 +142,9 @@ it("re-enables Save when a When editor closes on an expression it could not pars
       <KeybindingsSettingsPanel />
     </RegistryProvider>,
   );
-  const whenTrigger = screen.getByRole("button", { name: "Edit when clause for Terminal: Toggle" });
+  const whenTrigger = screen
+    .getByRole("button", { name: "Edit when clause for Terminal: Toggle" })
+    .last();
   const expression = screen.getByRole("textbox", { name: "When expression" });
 
   await whenTrigger.click();

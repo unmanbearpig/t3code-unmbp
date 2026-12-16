@@ -1,3 +1,5 @@
+import { ReconnectComparison } from "@t3tools/client-runtime/connection";
+import { PerformanceTelemetry } from "@t3tools/client-runtime/platform";
 import {
   ORCHESTRATION_THREAD_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
@@ -494,6 +496,36 @@ describe("mobile SQLite environment cache store", () => {
     }),
   );
 
+  it.effect("reports cache work and payload sizes without retaining cached content", () =>
+    Effect.gen(function* () {
+      const memory = makeDatabase();
+      const measurements: PerformanceTelemetry.PerformanceMeasurement[] = [];
+      const store = yield* make().pipe(
+        Effect.provideService(MobileDatabase.MobileDatabase, memory.database),
+        Effect.provideService(PerformanceTelemetry.PerformanceTelemetry, {
+          record: (measurement) => measurements.push(measurement),
+        }),
+      );
+      yield* store.saveThread(ENVIRONMENT_ID, THREAD_SNAPSHOT);
+      expect(Option.isSome(yield* store.loadThread(ENVIRONMENT_ID, THREAD_ID))).toBe(true);
+      expect(
+        measurements.map((measurement) => [measurement.operation, measurement.outcome]),
+      ).toEqual([
+        ["cache.encode", "success"],
+        ["cache.write", "success"],
+        ["cache.read", "success"],
+        ["cache.decode", "success"],
+      ]);
+      const stored = memory.values.get(cacheId(ENVIRONMENT_ID, "thread", THREAD_ID))!;
+      expect(measurements[1]?.payloadChars).toBe(stored.length);
+      expect(measurements[2]?.payloadChars).toBe(stored.length);
+      expect(measurements[3]?.payloadChars).toBe(stored.length);
+      expect(JSON.stringify(measurements)).not.toContain(ENVIRONMENT_ID);
+      expect(JSON.stringify(measurements)).not.toContain(PROJECT_ID);
+      expect(JSON.stringify(measurements)).not.toContain(THREAD_ID);
+    }),
+  );
+
   it.effect("returns cached threads before their pull request links, which load after", () =>
     Effect.gen(function* () {
       const memory = makeDatabase();
@@ -594,3 +626,32 @@ describe("mobile SQLite environment cache store", () => {
     }),
   );
 });
+
+it.effect.each(["baseline", "proposed"] as const)("uses %s cache read semantics", (mode) =>
+  Effect.gen(function* () {
+    const memory = makeDatabase();
+    let reads = 0;
+    const database = MobileDatabase.MobileDatabase.of({
+      ...memory.database,
+      loadCache: (environmentId, kind, key) => {
+        if (kind === "server-config") reads++;
+        return memory.database.loadCache(environmentId, kind, key);
+      },
+    });
+    const store = yield* make().pipe(
+      Effect.provideService(MobileDatabase.MobileDatabase, database),
+    );
+    const load = store.loadServerConfig(ENVIRONMENT_ID).pipe(
+      Effect.provideService(ReconnectComparison.ReconnectComparison, {
+        mode: () => mode,
+        observe: () => undefined,
+      }),
+    );
+    yield* load;
+    yield* load;
+    expect(reads).toBe(mode === "baseline" ? 2 : 1);
+    yield* store.clear(ENVIRONMENT_ID);
+    yield* load;
+    expect(reads).toBe(mode === "baseline" ? 3 : 2);
+  }),
+);

@@ -133,6 +133,10 @@ import { collectInlineContextIds } from "~/lib/composerContextReferences";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { isRichTextFormattingShortcut } from "~/keybindings";
+import { createComposerEmacsHandler, isComposerEmacsDocumentEmpty } from "~/composer-emacs";
+import { isCtrlNewlineShortcut } from "~/lib/textboxNewline";
+import { composerEmacsAction } from "~/lib/composerEmacsShortcuts";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { isThreadNavigationShortcut } from "~/keybindings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -1363,6 +1367,13 @@ function ComposerPromptEditorTiptapInner(
   const editorMode: ComposerEditorMode = literalText ? "literal" : richText ? "rich" : "plain";
   const expandEditorCursor = (text: string, position: number) =>
     literalText ? position : expandCollapsedComposerCursor(text, position);
+  const emacsEditingEnabled = useClientSettings((settings) => settings.composerEmacsEditingEnabled);
+  const emacsEditingEnabledRef = useRef(emacsEditingEnabled);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the mounted ProseMirror keyboard handler on the current editing preference
+  useLayoutEffect(() => {
+    emacsEditingEnabledRef.current = emacsEditingEnabled;
+  }, [emacsEditingEnabled]);
+  const [handleEmacsKeyDown] = useState(createComposerEmacsHandler);
 
   const latestValueRef = useRef(value);
   // The editor config is built once, so its handlers reach the current callbacks through here.
@@ -1500,7 +1511,7 @@ function ComposerPromptEditorTiptapInner(
     );
   };
 
-  const editorAttributes = {
+  const editorAttributes = (state: EditorState) => ({
     // Two relaxed lines are a fractional height; rounded up so the composer, and the banners
     // stacked above it, sit on whole pixels where icons and text render crisp and aligned.
     class: cn(
@@ -1509,6 +1520,8 @@ function ComposerPromptEditorTiptapInner(
     ),
     "data-testid": "composer-editor",
     "data-composer-rich-text": richText ? "true" : "false",
+    "data-composer-emacs": emacsEditingEnabled ? "true" : "false",
+    "data-composer-empty": String(isComposerEmacsDocumentEmpty(state.doc)),
     role: "textbox",
     "aria-multiline": "true",
     ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
@@ -1527,7 +1540,7 @@ function ComposerPromptEditorTiptapInner(
         }
       : {}),
     "aria-placeholder": placeholder,
-  };
+  });
 
   const capturedPastes = useRef(new WeakMap<ClipboardEvent, PastedComposerClipboard>());
 
@@ -1719,6 +1732,19 @@ function ComposerPromptEditorTiptapInner(
           },
         },
         handleKeyDown: (view, event) => {
+          const ctrlNewline = isCtrlNewlineShortcut(event);
+          if (emacsEditingEnabledRef.current && !ctrlNewline) {
+            const action = composerEmacsAction(event);
+            if (
+              (action === "previousLine" || action === "nextLine") &&
+              readCallbacks().onCommandKeyDown?.(event.key, event)
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              return true;
+            }
+            if (handleEmacsKeyDown(view, event)) return true;
+          }
           if (isTimelineScrollKey(event.key)) {
             const { onPageScrollKeyDown, onPageScrollRelease } = readCallbacks();
             const { selection, doc } = view.state;
@@ -1883,7 +1909,7 @@ function ComposerPromptEditorTiptapInner(
             event.stopPropagation();
             return true;
           }
-          if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+          if ((event.key === "Enter" || ctrlNewline) && event.target instanceof HTMLInputElement) {
             event.preventDefault();
             return true;
           }
@@ -1900,11 +1926,9 @@ function ComposerPromptEditorTiptapInner(
             );
           }
           if (
-            event.key === "Enter" &&
             richText &&
-            !event.metaKey &&
-            !event.ctrlKey &&
-            !event.isComposing
+            (ctrlNewline ||
+              (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.isComposing))
           ) {
             if (selectionInOneCodeBlock(view.state)) {
               event.preventDefault();
@@ -1924,7 +1948,7 @@ function ComposerPromptEditorTiptapInner(
             }
           }
           const handler = readCallbacks().onCommandKeyDown;
-          if (event.key === "Enter") {
+          if (event.key === "Enter" || ctrlNewline) {
             // On Android and iOS (iPadOS Safari included) ProseMirror replays Enter as a made-up
             // event whose `code` is always "Enter" and that has no modifiers. Restore the real
             // keydown's code (empty for a software keyboard) and Shift, so Shift+Enter stays a newline.
