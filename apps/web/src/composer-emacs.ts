@@ -10,7 +10,7 @@ import {
 import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { markAsClipboardEdit } from "./composer-undo-grouping";
+import { markAsClipboardEdit } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import { composerEmacsAction } from "./lib/composerEmacsShortcuts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
