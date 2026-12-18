@@ -251,6 +251,7 @@ it.effect(
       yield* f.setRun("completed");
       const recovered = yield* f.projections.getSettlementCandidates(undefined, true);
       assert.equal(recovered.length, 1);
+      assert.deepEqual(yield* f.projections.getSettlementCandidates(), recovered);
       assert.equal(recovered[0]?.settledOverride, "active");
       assert.deepEqual(recovered[0]?.settleWhenIdleAt, request);
       yield* f.fulfill();

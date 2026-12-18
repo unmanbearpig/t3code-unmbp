@@ -12295,7 +12295,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 filedOnly
                   ? sql``
                   : sql`
-                OR (
+                OR ((
                 ${indexedField("$.settledOverride")} IS NULL
                 OR (
                   ${indexedField("$.settledOverride")} = 'active'
