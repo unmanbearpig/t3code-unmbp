@@ -310,7 +310,6 @@ export function getThreadListOrderedSection(input: {
     const snoozed = effectiveSnoozed(thread, { now: input.now });
     const settled =
       thread.settledOverride === "settled" &&
-      (input.settlementEnvironmentIds?.has(thread.environmentId) ?? true) &&
       isFiledAsSettled(thread) &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
     return (
@@ -515,8 +514,9 @@ function resolveThreadListItemTimeLabel(
 ): string {
   const { thread, variant, snoozed } = item;
   if (showSnoozeWakeLabel) return "";
-  if (variant === "slim" && resolveThreadConnectionStatus(thread) !== null) return "Disconnected";
-  if (thread.settleWhenIdleAt != null) return "Working";
+  if (variant === "slim" && resolveThreadConnectionStatus(thread) !== null)
+    return resolve(msg("Disconnected"));
+  if (thread.settleWhenIdleAt != null) return resolve(msg("Working"));
   if (
     variant !== "slim" &&
     (resolveThreadListRowStatus(thread) !== "ready" ||

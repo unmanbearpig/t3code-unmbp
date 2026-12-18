@@ -230,11 +230,8 @@ export function partitionThreadList<T extends PartitionableThread>(
       );
       continue;
     }
-    const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
-    const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
-    const isSnoozed = supportsSnooze && effectiveSnoozed(thread, { now: input.now });
-    const isSettled =
-      supportsSettlement && isFiledAsSettled(thread) && queuedThreadKeys?.has(key) !== true;
+    const isSnoozed = effectiveSnoozed(thread, { now: input.now });
+    const isSettled = isFiledAsSettled(thread) && queuedThreadKeys?.has(key) !== true;
     const isPinned = thread.pinnedAt != null;
     const section = resolveThreadListSection({
       snoozed: isSnoozed,

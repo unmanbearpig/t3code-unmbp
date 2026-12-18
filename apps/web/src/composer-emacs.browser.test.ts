@@ -13,7 +13,10 @@ import {
 import { createComposerEmacsHandler, isComposerEmacsDocumentEmpty } from "./composer-emacs";
 import { isCtrlNewlineShortcut } from "./lib/textboxNewline";
 import { resolveShortcutCommand } from "./keybindings";
-import { groupUndoByChangeKind, type ComposerChangeKind } from "./composer-undo-grouping";
+import {
+  groupUndoByChangeKind,
+  type ComposerChangeKind,
+} from "@t3tools/client-runtime/composer-editor/undo-grouping";
 
 const schema = getSchema([
   StarterKit,
