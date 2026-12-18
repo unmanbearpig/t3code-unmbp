@@ -1,4 +1,3 @@
-import { prefersReducedMotion } from "~/lib/animationPreference";
 import { resolveEventKeys } from "@t3tools/shared/keybindingMatching";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import {
@@ -589,6 +588,8 @@ export interface GhosttySelectionPosition {
 
 export interface GhosttyTerminalSurfaceOptions {
   readonly theme: GhosttyTheme;
+  readonly prefersReducedMotion?: () => boolean;
+  readonly subscribeAnimationPreference?: (listener: () => void) => () => void;
   readonly font?: GhosttyTerminalFont;
   /** Read after font and WASM loading. */
   readonly visible?: boolean;
@@ -778,6 +779,8 @@ export class GhosttyTerminalSurface {
     this.focused = input.ownerDocument.activeElement === input;
     this.watchDevicePixelRatio();
     this.reducedMotionMedia?.addEventListener("change", this.onReducedMotionChange);
+    this.unsubscribeAnimationPreference =
+      options.subscribeAnimationPreference?.(this.onReducedMotionChange) ?? null;
     mount.ownerDocument.fonts.addEventListener("loadingdone", this.onFontsLoaded);
     this.stopObservingResize = this.host.observeResize(mount, () => this.fit());
   }
@@ -2429,7 +2432,8 @@ export class GhosttyTerminalSurface {
       focused: this.focused,
       cursorBlinking: snapshot.cursorBlinking,
       cursorVisible: snapshot.cursorVisible,
-      reducedMotion: prefersReducedMotion(),
+      reducedMotion:
+        this.options.prefersReducedMotion?.() ?? this.reducedMotionMedia?.matches ?? false,
     });
   }
 
