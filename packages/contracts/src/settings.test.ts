@@ -9,7 +9,6 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
-  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -24,7 +23,18 @@ import {
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
+// Patches carry only the keys being changed, validated by each field's own type schema.
+const decodeClientSettingsPatch = Schema.decodeUnknownSync(
+  Schema.Struct({
+    leaderShortcut: Schema.optionalKey(Schema.toType(ClientSettingsSchema.fields.leaderShortcut)),
+    disableAnimations: Schema.optionalKey(
+      Schema.toType(ClientSettingsSchema.fields.disableAnimations),
+    ),
+    composerEmacsEditingEnabled: Schema.optionalKey(
+      Schema.toType(ClientSettingsSchema.fields.composerEmacsEditingEnabled),
+    ),
+  }),
+);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);

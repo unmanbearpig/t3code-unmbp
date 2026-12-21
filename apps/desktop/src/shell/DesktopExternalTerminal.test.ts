@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- [unmbp] fork tests predate this rule; port them to Story.make or real layers when they change. */
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { EXTERNAL_TERMINALS } from "@t3tools/contracts/externalTerminal";
 import * as NodeOS from "node:os";

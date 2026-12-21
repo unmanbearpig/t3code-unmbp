@@ -116,7 +116,12 @@ export const reorderPin =
 
 export const reorderActive =
   (input: Pick<ReorderActiveThreadInput, "orderKey">): ThreadShellUpdate =>
-  (thread, now) => ({ ...thread, settleWhenIdleAt: null, activeOrderKey: input.orderKey, activeOrderAt: now });
+  (thread, now) => ({
+    ...thread,
+    settleWhenIdleAt: null,
+    activeOrderKey: input.orderKey,
+    activeOrderAt: now,
+  });
 
 // Shown at once, so a composer that releases its accepted pick keeps showing it.
 export const setModelSelection =

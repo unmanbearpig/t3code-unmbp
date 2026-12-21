@@ -17,6 +17,8 @@ const EMPTY_SHORTCUT_MODIFIER_STATE: ShortcutModifierState = {
   shiftKey: false,
 };
 
+type ModifierKey = Exclude<keyof ShortcutModifierState, "leaderKey">;
+
 function areShortcutModifierStatesEqual(
   left: ShortcutModifierState,
   right: ShortcutModifierState,
@@ -34,7 +36,7 @@ function createShortcutModifierStore(ignoreEditable: boolean) {
   let state = EMPTY_SHORTCUT_MODIFIER_STATE;
   const listeners = new Set<() => void>();
   let stopTracking: (() => void) | null = null;
-  const heldModifierCodes = new Map<string, keyof ShortcutModifierState>();
+  const heldModifierCodes = new Map<string, ModifierKey>();
 
   const updateState = (next: ShortcutModifierState) => {
     if (areShortcutModifierStatesEqual(state, next)) return;
@@ -74,10 +76,7 @@ function createShortcutModifierStore(ignoreEditable: boolean) {
     }
     syncModifiers(event, modifier);
   };
-  const syncModifiers = (
-    event: KeyboardEvent | PointerEvent,
-    modifier: keyof ShortcutModifierState | null,
-  ) => {
+  const syncModifiers = (event: KeyboardEvent | PointerEvent, modifier: ModifierKey | null) => {
     // Releasing one Shift can report both up. Trust the physical keys for the
     // modifier that changed, and use other flags only to clear missed releases.
     const next = { ...EMPTY_SHORTCUT_MODIFIER_STATE };
@@ -134,7 +133,7 @@ export function useShortcutModifierState(ignoreEditable = false): ShortcutModifi
   return leaderKey ? { ...state, leaderKey: true } : state;
 }
 
-function normalizeModifierKey(key: string): keyof ShortcutModifierState | null {
+function normalizeModifierKey(key: string): ModifierKey | null {
   switch (key) {
     case "Meta":
     case "OS":

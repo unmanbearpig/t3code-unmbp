@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- [unmbp] fork tests predate this rule; port them to Story.make or real layers when they change. */
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { DesktopTerminalLaunchInput, DesktopTerminalLaunchResult, DesktopTerminalTarget } from "@t3tools/contracts/externalTerminal";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";

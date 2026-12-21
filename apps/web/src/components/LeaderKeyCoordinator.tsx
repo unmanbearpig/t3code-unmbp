@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import { useEffect, useEffectEvent, useState } from "react";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";

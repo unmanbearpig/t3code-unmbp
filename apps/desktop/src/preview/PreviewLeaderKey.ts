@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off -- Electron's synchronous before-input callback owns the key deadline.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Electron's synchronous before-input callback owns the key deadline.
 import type { DesktopLeaderConfig, DesktopLeaderInput } from "@t3tools/contracts/ipc";
 import {
   createLeaderKeyController,

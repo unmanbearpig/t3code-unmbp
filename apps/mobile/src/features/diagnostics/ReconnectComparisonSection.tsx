@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReconnectComparisonMode } from "@t3tools/contracts/reconnectComparison";
 import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";

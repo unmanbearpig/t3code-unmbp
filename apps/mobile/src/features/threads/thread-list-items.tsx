@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import {
   threadGroupRowLayout,
   type ThreadGroupRow,
@@ -2265,8 +2266,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         };
   }, [
     gt,
-    handleReconnect,
-    props.environmentLabel,
     handleArchive,
     handleSettle,
     handleUnsettle,

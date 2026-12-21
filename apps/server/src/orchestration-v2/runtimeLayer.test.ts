@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- [unmbp] fork tests predate this rule; port them to Story.make or real layers when they change. */
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as SecretResolverCore from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";

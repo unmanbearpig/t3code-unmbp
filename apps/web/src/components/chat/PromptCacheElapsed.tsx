@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import { formatPromptCacheElapsed } from "@t3tools/client-runtime/prompt-cache";
 import { TimerIcon } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
