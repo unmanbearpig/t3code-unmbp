@@ -273,7 +273,7 @@ async function uploadFileBytes(
   onProgress?: (progress: number) => void,
   onTransportFailure?: () => void,
 ): Promise<void> {
-  const { File, FileMode, Paths, UploadType } = await import("expo-file-system");
+  const { File, FileMode, Paths } = await import("expo-file-system");
   if (signal.aborted) throw new Error("Upload cancelled.");
   if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
     throw translatableError(msg("This connection cannot upload attachments."));

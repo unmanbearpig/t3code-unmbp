@@ -798,19 +798,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     rememberedPosition?.atEnd !== false &&
     lastUserMessageRowIndex(rows) >= 0;
   const opensAwayFromEnd = rememberedPosition?.atEnd === false || anchorLastUserMessage;
-  // A shrinking bottom inset is a layout settle: it can reveal an earlier row whose measured
-  // height the animated follow only chases, so the end follows instantly until new rows land.
-  const [insetShrink, setInsetShrink] = useState({
-    inset: contentInsetEndAdjustment,
-    rows: null as ReadonlyArray<MessagesTimelineRow> | null,
-  });
-  if (insetShrink.inset !== contentInsetEndAdjustment) {
-    setInsetShrink({
-      inset: contentInsetEndAdjustment,
-      rows: contentInsetEndAdjustment < insetShrink.inset ? rows : insetShrink.rows,
-    });
-  }
-  const insetSettling = insetShrink.rows === rows;
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lends the read-aloud player a way back to a reply that virtualization unmounted.
   useEffect(
@@ -822,7 +809,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         if (index === -1) return false;
         void listRef.current?.scrollToIndex({
           index,
-          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          animated: false,
           viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
         });
         return true;

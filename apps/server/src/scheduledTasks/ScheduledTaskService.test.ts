@@ -46,7 +46,6 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
-const decodeUpsertInput = Schema.decodeEffect(ScheduledTaskUpsertInput);
 
 const awaitRunningTurn = (
   threadManagement: ThreadManagementService.ThreadManagementService["Service"],

@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- [unmbp] fork tests predate this rule; port them to Story.make or real layers when they change. */
 import type {
   DesktopTerminalLaunchInput,
   DesktopTerminalLaunchResult,

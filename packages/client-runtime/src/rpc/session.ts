@@ -529,18 +529,19 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       connection.environmentId,
       new URL(connection.httpBaseUrl).origin,
     );
-    const cachedConfigFiber = snapshotReuse && Option.isSome(cacheStore)
-      ? yield* cacheStore.value.loadServerConfig(connection.environmentId).pipe(
-          Effect.map((loaded) =>
-            Option.filter(
-              loaded,
-              (config) => config.environment.environmentId === connection.environmentId,
+    const cachedConfigFiber =
+      snapshotReuse && Option.isSome(cacheStore)
+        ? yield* cacheStore.value.loadServerConfig(connection.environmentId).pipe(
+            Effect.map((loaded) =>
+              Option.filter(
+                loaded,
+                (config) => config.environment.environmentId === connection.environmentId,
+              ),
             ),
-          ),
-          Effect.catch(() => Effect.succeedNone),
-          Effect.forkScoped({ startImmediately: true }),
-        )
-      : undefined;
+            Effect.catch(() => Effect.succeedNone),
+            Effect.forkScoped({ startImmediately: true }),
+          )
+        : undefined;
     const via = connection.target._tag === "RelayConnectionTarget" ? "relay" : "direct";
     yield* Effect.annotateCurrentSpan({
       "connection.environment.id": connection.environmentId,

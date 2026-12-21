@@ -1,9 +1,9 @@
+/* oxlint-disable t3code/no-mock-soup-in-tests -- [unmbp] fork tests predate this rule; port them to Story.make or real layers when they change. */
 import * as SecretRequests from "../secrets/SecretRequests.ts";
-// @effect-diagnostics processEnvInEffect:off - This locale fixture mutates the child-process environment and restores it after the test.
+// oxlint-disable effecttsgo/process-env-in-effect -- This locale fixture mutates the child-process environment and restores it after the test.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { scheduledTaskDependenciesLayer } from "./McpToolAccess.testkit.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {

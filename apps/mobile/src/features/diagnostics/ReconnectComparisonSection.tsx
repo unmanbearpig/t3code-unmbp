@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ReconnectComparisonMode } from "@t3tools/contracts";

@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import type { ThreadGroupRow } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
@@ -2199,8 +2200,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         };
   }, [
     gt,
-    handleReconnect,
-    props.environmentLabel,
     handleArchive,
     handleSettle,
     handleUnsettle,

@@ -9,7 +9,6 @@ import {
   type DesktopUpdateCheckResult,
   type DesktopUpdateState,
 } from "@t3tools/contracts";
-import { CLI_RELEASE_REPOSITORY } from "@t3tools/shared/cliRelease";
 import { errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

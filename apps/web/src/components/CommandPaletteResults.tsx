@@ -301,14 +301,12 @@ const CommandPaletteResultRow = memo(function CommandPaletteResultRow(props: {
   onHoverItem?: (value: string) => void;
 }) {
   const shortcutLabel = props.item.shortcutCommand
-    ? shortcutLabelForCommand(
-        props.keybindings,
-        props.item.shortcutCommand,
-        { context: {
+    ? shortcutLabelForCommand(props.keybindings, props.item.shortcutCommand, {
+        context: {
           ...props.item.shortcutContext,
           externalTerminalAvailable: props.item.shortcutCommand === "terminal.openExternal",
-        } },
-      )
+        },
+      })
     : null;
 
   return (

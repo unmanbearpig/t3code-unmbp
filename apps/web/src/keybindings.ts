@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import { shortcutStroke } from "@t3tools/shared/keybindings";
 import { leaderStrokeKey, matchesLeaderStroke } from "@t3tools/shared/leaderKey";
 import { isLeaderShortcutEvent } from "./appShortcutEvents";

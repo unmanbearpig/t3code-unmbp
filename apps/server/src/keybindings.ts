@@ -632,7 +632,8 @@ const make = Effect.gen(function* () {
           replaceWith &&
           (!add || defaultsToAppend.includes(add)) &&
           !customConfig.some(
-            (entry) => !isSameKeybindingRule(entry, match) && hasSameShortcutContext(entry, replaceWith),
+            (entry) =>
+              !isSameKeybindingRule(entry, match) && hasSameShortcutContext(entry, replaceWith),
           ),
       );
       if (defaultsToAppend.length > 0 || replacements.length > 0) {

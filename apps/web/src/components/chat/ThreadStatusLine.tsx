@@ -82,8 +82,8 @@ export function SettledThreadStatusLine(props: {
         props.settlesWhenIdle
           ? gt`Settles when work finishes`
           : props.settledAt
-          ? gt`Settled ${{ time: formatRelativeTimeLabel(props.settledAt, messages, nowMs) }}`
-          : gt({ context: "thread status" })`Settled`
+            ? gt`Settled ${{ time: formatRelativeTimeLabel(props.settledAt, messages, nowMs) }}`
+            : gt({ context: "thread status" })`Settled`
       }
       clockMinute={nowMinute}
       actionLabel={props.isUnsettling ? gt`Un-settling...` : gt`Un-settle`}
