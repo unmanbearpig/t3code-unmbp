@@ -62,6 +62,9 @@ const request = (createdAt: string) => ({
   createdAt: DateTime.makeUnsafe(createdAt),
 });
 
+const at = (ms: number) => DateTime.makeUnsafe(ms);
+const run = { latestRunId: RunId.make("run"), latestRunCompletedAt: at(NOW_MS - 60_000) };
+
 describe("AttentionHook.threadAttention", () => {
   it("waits on the user while a recent request is pending", () => {
     assert.strictEqual(
@@ -71,51 +74,75 @@ describe("AttentionHook.threadAttention", () => {
   });
 
   it("ignores requests older than the stale limit", () => {
-    const old = DateTime.formatIso(DateTime.makeUnsafe(NOW_MS - STALE_REQUEST_MS - 1000));
+    const old = DateTime.formatIso(at(NOW_MS - STALE_REQUEST_MS - 1000));
     assert.strictEqual(
       threadAttention(
-        shell({
-          status: "completed",
-          latestRunId: RunId.make("run"),
-          pendingRuntimeRequest: request(old),
-        }),
+        shell({ status: "completed", ...run, pendingRuntimeRequest: request(old) }),
         NOW_MS,
       ),
       "done",
     );
   });
 
-  it("maps runs to working, done and failed", () => {
-    const run = { latestRunId: RunId.make("run") };
+  it("keeps done and failed until the thread is opened after the run", () => {
     assert.strictEqual(threadAttention(shell({ status: "running", ...run }), NOW_MS), "working");
     assert.strictEqual(threadAttention(shell({ status: "completed", ...run }), NOW_MS), "done");
-    assert.strictEqual(threadAttention(shell({ status: "idle", ...run }), NOW_MS), "done");
     assert.strictEqual(threadAttention(shell({ status: "failed", ...run }), NOW_MS), "failed");
-    assert.strictEqual(threadAttention(shell({ status: "idle" }), NOW_MS), "clear");
-  });
-
-  it("clears archived threads", () => {
     assert.strictEqual(
       threadAttention(
-        shell({ pendingRuntimeRequest: request(NOW), archivedAt: DateTime.makeUnsafe(NOW) }),
+        shell({ status: "idle", ...run, lastVisitedAt: at(NOW_MS - 120_000) }),
+        NOW_MS,
+      ),
+      "done",
+    );
+    assert.strictEqual(
+      threadAttention(shell({ status: "idle", ...run, lastVisitedAt: at(NOW_MS) }), NOW_MS),
+      "clear",
+    );
+  });
+
+  it("ignores old runs, threads without runs and archived threads", () => {
+    const old = {
+      latestRunId: RunId.make("run"),
+      latestRunCompletedAt: at(NOW_MS - STALE_REQUEST_MS - 1000),
+    };
+    assert.strictEqual(threadAttention(shell({ status: "completed", ...old }), NOW_MS), "clear");
+    assert.strictEqual(threadAttention(shell({ status: "idle" }), NOW_MS), "clear");
+    assert.strictEqual(
+      threadAttention(
+        shell({ pendingRuntimeRequest: request(NOW), archivedAt: at(NOW_MS) }),
         NOW_MS,
       ),
       "clear",
     );
   });
+
+  it("ignores finished sub-agents but not their questions", () => {
+    const lineage = {
+      rootThreadId: ThreadId.make("parent"),
+      parentThreadId: ThreadId.make("parent"),
+      relationshipToParent: "subagent" as const,
+    };
+    assert.strictEqual(
+      threadAttention(shell({ status: "completed", ...run, lineage }), NOW_MS),
+      "clear",
+    );
+    assert.strictEqual(
+      threadAttention(
+        shell({ status: "waiting", pendingRuntimeRequest: request(NOW), lineage }),
+        NOW_MS,
+      ),
+      "attention",
+    );
+  });
 });
 
 describe("AttentionHook.transition", () => {
-  it("reports done and failed only when a watched run ends", () => {
+  it("reports each change once", () => {
     assert.strictEqual(transition("working", "done"), "done");
-    assert.strictEqual(transition("attention", "failed"), "failed");
-    assert.strictEqual(transition(undefined, "done"), null);
+    assert.strictEqual(transition(undefined, "done"), "done");
     assert.strictEqual(transition("done", "done"), null);
-  });
-
-  it("reports attention and its end once", () => {
-    assert.strictEqual(transition("working", "attention"), "attention");
-    assert.strictEqual(transition("attention", "attention"), null);
+    assert.strictEqual(transition("done", "clear"), "clear");
     assert.strictEqual(transition("attention", "working"), "clear");
     assert.strictEqual(transition("working", "clear"), null);
   });

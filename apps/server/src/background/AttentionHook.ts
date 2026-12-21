@@ -1,6 +1,6 @@
 /**
- * Outbound attention hook: tells other programs (for example keyboard lights) when a
- * thread starts or stops waiting on the user, or a run ends. Each server reports only
+ * Outbound attention hook: tells other programs (for example keyboard lights) which
+ * threads wait on the user and which finished runs the user hasn't opened yet. Each server reports only
  * its own threads. Configured with the `attentionHook` server setting; off when it has
  * no urls and no command. Payload and setup: docs/user/attention-hook.md.
  */
@@ -52,6 +52,19 @@ export interface AttentionPayload {
 const ACTIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 /** What a thread means for the user right now. */
+/** Sub-agents and delegated tasks: their runs ending is not news, their questions are. */
+export function isChildThread(shell: OrchestrationV2ThreadShell): boolean {
+  return (
+    shell.lineage.parentThreadId !== null ||
+    shell.lineage.relationshipToParent === "subagent" ||
+    shell.delegatedFrom != null
+  );
+}
+
+/**
+ * What a thread means for the user right now. done and failed last until the user opens
+ * the thread after the run ended (lastVisitedAt), for runs that ended in the last 6 hours.
+ */
 export function threadAttention(shell: OrchestrationV2ThreadShell, nowMs: number): ThreadAttention {
   if (shell.archivedAt !== null || shell.deletedAt !== null) return "clear";
   const request = shell.pendingRuntimeRequest;
@@ -62,7 +75,13 @@ export function threadAttention(shell: OrchestrationV2ThreadShell, nowMs: number
     return "attention";
   }
   if ((shell.activityRunStatus ?? null) !== null || ACTIVE_RUN.has(shell.status)) return "working";
-  if (shell.latestRunId === null) return "clear";
+  if (shell.latestRunId === null || isChildThread(shell)) return "clear";
+  const completedAt = shell.latestRunCompletedAt ?? null;
+  if (completedAt === null) return "clear";
+  const completedMs = DateTime.toEpochMillis(completedAt);
+  if (nowMs - completedMs > STALE_REQUEST_MS) return "clear";
+  const visitedAt = shell.lastVisitedAt ?? null;
+  if (visitedAt !== null && DateTime.toEpochMillis(visitedAt) >= completedMs) return "clear";
   if (shell.status === "failed") return "failed";
   if (shell.status === "completed" || shell.status === "idle") return "done";
   return "clear";
@@ -72,23 +91,13 @@ export function wireState(state: ThreadAttention): WireState {
   return state === "working" ? "clear" : state;
 }
 
-/**
- * The message for a state change, or null when nothing should be sent. done and failed are
- * sent only when a run ends while we watch (from working or attention), not for old runs.
- */
+/** The message for a state change, or null when the receivers already know. */
 export function transition(
   previous: ThreadAttention | undefined,
   next: ThreadAttention,
 ): WireState | null {
   const before = previous === undefined ? "clear" : wireState(previous);
   const after = wireState(next);
-  if (
-    (after === "done" || after === "failed") &&
-    previous !== "working" &&
-    previous !== "attention"
-  ) {
-    return before === "attention" ? "clear" : null;
-  }
   return before === after ? null : after;
 }
 
@@ -196,8 +205,8 @@ export const layer = Layer.effectDiscard(
 
     const snapshot = Effect.gen(function* () {
       const current = yield* Ref.get(states);
-      const waiting = [...current].filter(([, state]) => state === "attention");
-      const list = yield* Effect.forEach(waiting, ([id]) => describe(id, "attention"));
+      const shown = [...current].filter(([, state]) => state !== "working");
+      const list = yield* Effect.forEach(shown, ([id, state]) => describe(id, wireState(state)));
       yield* deliver({ machine: "", full: true, threads: list });
     });
 
