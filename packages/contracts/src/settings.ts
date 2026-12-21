@@ -1461,6 +1461,20 @@ export const StorageCleanupReport = Schema.Struct({
 });
 export type StorageCleanupReport = typeof StorageCleanupReport.Type;
 
+/**
+ * Outbound attention hook: on each change of a thread's attention state, POST JSON to
+ * `urls` and/or run `command` with the JSON on stdin. See docs/user/attention-hook.md.
+ */
+export const AttentionHookSettings = Schema.Struct({
+  urls: Schema.Array(TrimmedNonEmptyString).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  command: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  machine: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  repeatSeconds: Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3600 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(60)),
+  ),
+});
+export type AttentionHookSettings = typeof AttentionHookSettings.Type;
+
 export const StorageCleanupSettings = Schema.Struct({
   worktreeKeepWhen: WorktreeKeepWhen.pipe(
     Schema.withDecodingDefault(Effect.succeed("uncommitted-changes")),
@@ -1521,6 +1535,9 @@ export const ServerSettings = Schema.Struct({
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
+  ),
+  attentionHook: AttentionHookSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(AttentionHookSettings)({}))),
   ),
 
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -1835,6 +1852,7 @@ const ENCODED_DEFAULT_SERVER_SETTINGS = encodeServerSettingsJson(
 
 const SPARSE_NESTED_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "storageCleanup",
+  "attentionHook",
   "agentFeedback",
   "cloudSpeechCredentials",
   "observability",
@@ -2340,6 +2358,16 @@ export const ServerSettingsPatch = Schema.Struct({
         }),
       ]),
     ),
+  ),
+  attentionHook: Schema.optionalKey(
+    Schema.Struct({
+      urls: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+      command: Schema.optionalKey(TrimmedString),
+      machine: Schema.optionalKey(TrimmedString),
+      repeatSeconds: Schema.optionalKey(
+        Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3600 })),
+      ),
+    }),
   ),
   storageCleanup: Schema.optionalKey(
     Schema.Struct({
