@@ -257,7 +257,11 @@ describe("applyServerConfigProjection compact wire events", () => {
       },
     });
     const projectedKeybindings = Option.getOrThrow(afterKeybindings).config;
-    expect(projectedKeybindings.keybindings.length).toBe(DEFAULT_RESOLVED_KEYBINDINGS.length);
+    // The override replaces every default terminal.toggle rule, including the fork's leader+j.
+    expect(projectedKeybindings.keybindings.length).toBe(
+      DEFAULT_RESOLVED_KEYBINDINGS.filter((rule) => rule.command !== "terminal.toggle").length +
+        overrideRule.length,
+    );
     expect(
       projectedKeybindings.keybindings.filter((rule) => rule.command === "terminal.toggle"),
     ).toEqual(overrideRule);

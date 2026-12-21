@@ -14,12 +14,16 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { initializeGT } from "gt-i18n";
 import { vi } from "vite-plus/test";
 
 import * as DesktopExternalTerminal from "./DesktopExternalTerminal.ts";
 
 const { lookup } = vi.hoisted(() => ({ lookup: vi.fn() }));
 vi.mock("node:dns", () => ({ promises: { lookup } }));
+
+// Remote request failures build translatable messages.
+await initializeGT({ defaultLocale: "en" });
 
 const environmentId = EnvironmentId.make("local-service");
 const localUrl = "http://100.101.102.103:3773";

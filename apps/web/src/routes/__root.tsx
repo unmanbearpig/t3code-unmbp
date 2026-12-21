@@ -73,7 +73,6 @@ import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
-import { installDesktopPasteAsText } from "../lib/desktopPasteAsText";
 import { installTextareaNewlineShortcut } from "../lib/textboxNewline";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
@@ -179,8 +178,6 @@ function RootRouteView() {
 }
 
 function RootRouteBranch() {
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs the desktop paste event handler until unmount
-  useEffect(() => installDesktopPasteAsText(window.desktopBridge, window), []);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs the window multiline editing shortcut until unmount
   useEffect(() => installTextareaNewlineShortcut(window), []);
   const pathname = useLocation({ select: (location) => location.pathname });
