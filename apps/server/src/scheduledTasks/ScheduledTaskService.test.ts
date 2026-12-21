@@ -1,3 +1,4 @@
+import * as Logger from "effect/Logger";
 import * as NodeUtil from "node:util";
 
 import { assert, it } from "@effect/vitest";
@@ -10,7 +11,7 @@ import {
   RunId,
   ScheduledTaskError,
   ScheduledTaskId,
-  type ScheduledTaskUpsertInput,
+  ScheduledTaskUpsertInput,
   SecretRef,
   ThreadId,
   TurnItemId,
@@ -20,7 +21,6 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -46,6 +46,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
+const decodeUpsertInput = Schema.decodeEffect(ScheduledTaskUpsertInput);
 
 const awaitRunningTurn = (
   threadManagement: ThreadManagementService.ThreadManagementService["Service"],

@@ -181,7 +181,7 @@ const CLIENT_SHELL_SUBSCRIPTION = {
 } satisfies Required<
   Omit<
     OrchestrationV2SubscribeShellInput,
-    "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities"
+    "afterSequence" | "httpSnapshotFallback" | "knownProjectIdentities" | "projectsRevision"
   >
 >;
 const CLIENT_SERVER_CONFIG_OPT_INS = {

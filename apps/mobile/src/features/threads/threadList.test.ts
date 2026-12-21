@@ -881,6 +881,7 @@ describe("pending mobile thread moves", () => {
     rows: EnvironmentThreadShell[],
     pendingOrder: PendingThreadOrder | null,
     searchQuery = "",
+    workingShelfEnabled = false,
   ) {
     return buildThreadListItems({
       threads: rows,
@@ -888,17 +889,22 @@ describe("pending mobile thread moves", () => {
       environmentId: null,
       searchQuery,
       now: NOW,
+      workingShelfEnabled,
     }).items.map((item) => item.thread.id);
   }
 
-  it.each(["active"] as const)(
-    "holds %s order through every intermediate key upsert",
-    (section) => {
+  it.each([
+    { section: "active", working: false },
+    { section: "pinned", working: false },
+    { section: "pinned", working: true },
+  ] as const)(
+    "holds $section order through key upserts with Working grouping $working",
+    ({ section, working }) => {
       const { rows, assignments, pending, update } = fixture(section);
       let current = rows;
       let hold: PendingThreadOrder | null = pending;
       const desired = pending.orderedIds.map((id) => id.split(":")[1]);
-      expect(layout(current, hold)).toEqual(desired);
+      expect(layout(current, hold, "", working)).toEqual(desired);
       for (const assignment of assignments) {
         current = update(current, assignment);
         hold = reconcilePendingThreadOrder(
@@ -906,10 +912,10 @@ describe("pending mobile thread moves", () => {
           getThreadListOrderedSection({ threads: current, section, now: NOW }),
         );
         expect(hold).not.toBeNull();
-        expect(layout(current, hold)).toEqual(desired);
+        expect(layout(current, hold, "", working)).toEqual(desired);
       }
       expect(reconcilePendingThreadOrder({ ...hold!, commandsComplete: true }, current)).toBeNull();
-      expect(layout(current, null)).toEqual(desired);
+      expect(layout(current, null, "", working)).toEqual(desired);
     },
   );
 

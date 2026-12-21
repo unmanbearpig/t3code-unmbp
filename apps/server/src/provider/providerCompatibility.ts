@@ -84,11 +84,14 @@ export function resolveProviderCompatibility(
   // Without a pattern, build hashes, revisions and prereleases stay unknown.
   const pattern = policy.versionPattern ? compilePattern(policy.versionPattern) : undefined;
   const stable = (pattern && unprefixed?.match(pattern)?.[1]) || unprefixed;
+  // Codex source builds use 0.0.0, which says nothing about their protocol version.
   const status =
-    stable && /^\d+\.\d+\.\d+$/.test(stable)
-      ? (policy.ranges.find((entry) => satisfiesSemverRange(stable, entry.range))?.status ??
-        "unknown")
-      : "unknown";
+    driver === "codex" && stable === "0.0.0"
+      ? "unknown"
+      : stable && /^\d+\.\d+\.\d+$/.test(stable)
+        ? (policy.ranges.find((entry) => satisfiesSemverRange(stable, entry.range))?.status ??
+          "unknown")
+        : "unknown";
   const message =
     status === "broken"
       ? "This provider version is known to be incompatible with this T3 Code release."

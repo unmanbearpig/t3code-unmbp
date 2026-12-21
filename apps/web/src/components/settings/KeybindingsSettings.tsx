@@ -2,6 +2,10 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentsWithScope, readEnvironmentScope } from "../../state/session";
+import { LEADER_TIMEOUT_MS } from "@t3tools/shared/leaderKey";
+import { getLeaderTrigger } from "~/leaderState";
+import { updateClientSettings, useClientSettings } from "~/hooks/useSettings";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   ChevronDownIcon,
   CircleXIcon,
@@ -30,7 +34,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   type KeybindingCommand,
-  type KeybindingShortcut,
+  type AppKeybindingShortcut,
   type KeybindingWhenNode,
   type ServerRemoveKeybindingInput,
   type ServerUpsertKeybindingInput,
@@ -38,6 +42,8 @@ import {
 import {
   mergeWithDefaultKeybindings,
   parseKeybindingWhenExpression,
+  parseKeybindingShortcut,
+  parseAppKeybindingShortcut,
 } from "@t3tools/shared/keybindings";
 import {
   isAtomCommandInterrupted,
@@ -46,11 +52,10 @@ import {
 
 import { isElectron } from "../../env";
 import { useOpenInPreferredEditor } from "../../editorPreferences";
-import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
+import { formatShortcutKeyParts, formatShortcutLabel, matchesShortcut } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
 import { Button } from "../ui/button";
@@ -107,8 +112,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useAtomCommand } from "../../state/use-atom-command";
 
-function KeybindingPill({ shortcut }: { shortcut: KeybindingShortcut }) {
-  const parts = formatShortcutKeyParts(shortcut);
+function KeybindingPill({ shortcut }: { shortcut: AppKeybindingShortcut }) {
+  const parts =
+    "leader" in shortcut
+      ? ["Leader", ...formatShortcutKeyParts(shortcut.leader)]
+      : formatShortcutKeyParts(shortcut);
   return (
     <KbdGroup>
       {parts.map((part, index) => (
@@ -770,9 +778,18 @@ function useKeybindingRowEditor({
   onSave: (input: ServerUpsertKeybindingInput) => void;
 }) {
   const m = useMessages();
-  const [draft, setDraft] = useReducer(keybindingRowDraftReducer, row, createKeybindingRowDraft);
+  const recordingLeader = useRef(0);
+  const [draft, dispatchDraft] = useReducer(
+    keybindingRowDraftReducer,
+    row,
+    createKeybindingRowDraft,
+  );
   const pillRef = useRef<HTMLButtonElement>(null);
   const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
+  const setDraft = (patch: Parameters<typeof dispatchDraft>[0]) => {
+    if (patch.isRecording === false) recordingLeader.current = 0;
+    dispatchDraft(patch);
+  };
   const whenDraftExpression = whenAstToExpression(whenDraft);
   const isDirty = keyDraft !== row.key || whenDraftExpression !== row.when;
   const conflictLabels = keybindingConflictLabels(
@@ -826,11 +843,21 @@ function useKeybindingRowEditor({
       else field.blur();
       return;
     }
+    const trigger = getLeaderTrigger();
+    if (trigger && matchesShortcut(event.nativeEvent, trigger)) {
+      recordingLeader.current = Date.now() + LEADER_TIMEOUT_MS;
+      setDraft({ keyDraft: "leader+", isRecording: true });
+      return;
+    }
     const next = keybindingFromKeyboardEvent(event.nativeEvent, navigator.platform, {
       layoutCharacter: true,
+      leaderKey: recordingLeader.current > Date.now(),
     });
     if (!next) return;
-    setKeyDraft(next, { isRecording: false });
+    setKeyDraft(`${recordingLeader.current > Date.now() ? "leader+" : ""}${next}`, {
+      isRecording: false,
+    });
+    recordingLeader.current = 0;
   };
 
   return {
@@ -897,7 +924,7 @@ function KeybindingKeyControl({
       {isDirty ? (
         <Button
           size="sm"
-          disabled={isSaving || keyDraft.trim().length === 0 || !isWhenDraftValid}
+          disabled={isSaving || parseAppKeybindingShortcut(keyDraft) === null || !isWhenDraftValid}
           onClick={save}
         >
           {isSaving ? gt`Saving` : gt({ context: "verb" })`Save`}
@@ -1163,14 +1190,19 @@ function useNewKeybindingDraft({
   onSave: (input: ServerUpsertKeybindingInput) => void;
 }) {
   const m = useMessages();
+  const recordingLeader = useRef(0);
   const [commandDraft, setCommandDraft] = useState<KeybindingCommand | "">("");
-  const [draft, setDraft] = useReducer(keybindingRowDraftReducer, {
+  const [draft, dispatchDraft] = useReducer(keybindingRowDraftReducer, {
     keyDraft: "",
     whenDraft: undefined,
     isRecording: false,
     isWhenDraftValid: true,
   });
   const { keyDraft, whenDraft, isRecording, isWhenDraftValid } = draft;
+  const setDraft = (patch: Parameters<typeof dispatchDraft>[0]) => {
+    if (patch.isRecording === false) recordingLeader.current = 0;
+    dispatchDraft(patch);
+  };
   const whenDraftExpression = whenAstToExpression(whenDraft);
   const conflictLabels = keybindingConflictLabels(
     allRows,
@@ -1183,7 +1215,8 @@ function useNewKeybindingDraft({
     m,
   );
   const commandLabelText = commandDraft ? commandLabel(commandDraft, m) : null;
-  const canSave = Boolean(commandDraft) && keyDraft.trim().length > 0 && isWhenDraftValid;
+  const canSave =
+    Boolean(commandDraft) && parseAppKeybindingShortcut(keyDraft) !== null && isWhenDraftValid;
 
   const save = () => {
     if (!commandDraft) return;
@@ -1204,11 +1237,22 @@ function useNewKeybindingDraft({
       event.currentTarget.blur();
       return;
     }
+    const trigger = getLeaderTrigger();
+    if (trigger && matchesShortcut(event.nativeEvent, trigger)) {
+      recordingLeader.current = Date.now() + LEADER_TIMEOUT_MS;
+      setDraft({ keyDraft: "leader+", isRecording: true });
+      return;
+    }
     const next = keybindingFromKeyboardEvent(event.nativeEvent, navigator.platform, {
       layoutCharacter: true,
+      leaderKey: recordingLeader.current > Date.now(),
     });
     if (!next) return;
-    setDraft({ keyDraft: next, isRecording: false });
+    setDraft({
+      keyDraft: `${recordingLeader.current > Date.now() ? "leader+" : ""}${next}`,
+      isRecording: false,
+    });
+    recordingLeader.current = 0;
   };
 
   return {
@@ -1509,13 +1553,83 @@ function keybindingAnchorIds(rows: ReturnType<typeof buildKeybindingRows>) {
 // Cache rows in a separate hook so the compiler does not rebuild them per search keystroke.
 function useKeybindingCatalog() {
   const sendShortcut = useClientSettings((settings) => settings.sendShortcut);
-  const serverKeybindings = useSettingsScope().environment?.serverConfig?.keybindings;
+  const config = useSettingsScope().environment?.serverConfig;
   const m = useMessages();
-  const merged = mergeWithDefaultKeybindings(serverKeybindings ?? []);
+  const merged = mergeWithDefaultKeybindings(config?.keybindings ?? [], {
+    leaderBindingsSupported: config?.environment.capabilities.leaderKeybindings === true,
+  });
   return {
     commandOptions: buildKeybindingCommandOptions(merged, m),
     allRows: buildKeybindingRows(merged, navigator.platform, sendShortcut, m),
   };
+}
+
+function LeaderShortcutSettings() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const settings = useClientSettings();
+  const updateSettings = updateClientSettings;
+  const [recording, setRecording] = useState(false);
+  const shortcut = settings.leaderShortcut;
+  return (
+    <SettingsSection title={gt`Leader key`}>
+      <SettingsRow
+        {...setting("leader-trigger")}
+        description={gt`Press and release this shortcut, then a leader binding. Applies throughout the app on this device. Escape cancels; unused keys continue typing normally.`}
+        control={
+          <div className="flex items-center gap-2">
+            <Input
+              data-keybinding-capture=""
+              aria-label={gt`Leader trigger`}
+              value={recording ? "" : shortcut ? formatShortcutLabel(shortcut) : gt`Disabled`}
+              placeholder={gt`Press shortcut`}
+              size="sm"
+              className="w-40"
+              readOnly
+              onFocus={() => setRecording(true)}
+              onBlur={() => setRecording(false)}
+              onKeyDown={(event) => {
+                if (event.key === "Tab") return;
+                event.preventDefault();
+                if (event.key === "Escape") {
+                  setRecording(false);
+                  return;
+                }
+                const value = keybindingFromKeyboardEvent(event.nativeEvent, navigator.platform, {
+                  layoutCharacter: true,
+                });
+                const next = value ? parseKeybindingShortcut(value) : null;
+                if (!next || !(next.ctrlKey || next.metaKey || next.altKey || next.modKey)) return;
+                void updateSettings({ leaderShortcut: next });
+                setRecording(false);
+                event.currentTarget.blur();
+              }}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                updateSettings({
+                  leaderShortcut: shortcut ? null : DEFAULT_CLIENT_SETTINGS.leaderShortcut,
+                })
+              }
+            >
+              {shortcut ? gt`Disable` : gt`Enable`}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                updateSettings({ leaderShortcut: DEFAULT_CLIENT_SETTINGS.leaderShortcut })
+              }
+            >
+              <T>Reset</T>
+            </Button>
+          </div>
+        }
+      />
+    </SettingsSection>
+  );
 }
 
 export function KeybindingsSettingsPanel() {
@@ -1706,6 +1820,7 @@ export function KeybindingsSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <LeaderShortcutSettings />
       <SettingsSection
         {...searchableSetting("keybindings")}
         headerAction={!isElectron ? <BrowserKeybindingNotice /> : null}

@@ -458,7 +458,7 @@ patchedDependencies:
   expo-camera@58.0.14: 1764985677bc2215652889506d6505cfed4b3d83b706ce69456cf9865c261c1b
   expo-modules-core@58.1.0: 664c5922b030643a22ce05bb70f7b24565a100a9fdb3881f8693affbe0ba3d99
   expo-network@58.0.5: 159c2d760d1cd5102e95df51c20600111e7a72096ef0daea8215d50cae48bd98
-  expo-sharing@58.0.23: e886a75e866008d250bcbab91b8e7ea430a47fd53fbcb9acfec9d6fb47bc4728
+  expo-sharing@58.0.23: 7f2398603cfe1e80fa2a2c4685da4e4bcee5e6bebb588061b1686043aeac5510
   expo-video@58.0.14: d0bd281ebef17c69ab0bb15248c0ade62ef524b9b87ad1cc29bc62085a6bd6a5
   expo-widgets@58.0.29: 0a40438807232976d995357bfe457613d93157e824738fe7d4b4d50139768b92
   knip@6.53.0: a9a009edfd3012c3b03d723c66f16009a24835d9558fafdcd8d0817b97e224a7
@@ -823,7 +823,7 @@ importers:
         version: 58.0.5(861052346dfdd1a6f487b21362f64eab)
       expo-sharing:
         specifier: 58.0.23
-        version: 58.0.23(patch_hash=e886a75e866008d250bcbab91b8e7ea430a47fd53fbcb9acfec9d6fb47bc4728)(a401faf132b2fb4e7c6444596cf5bc03)
+        version: 58.0.23(patch_hash=7f2398603cfe1e80fa2a2c4685da4e4bcee5e6bebb588061b1686043aeac5510)(a401faf132b2fb4e7c6444596cf5bc03)
       expo-speech:
         specifier: ~58.0.3
         version: 58.0.4(861052346dfdd1a6f487b21362f64eab)
@@ -24093,7 +24093,7 @@ snapshots:
 
   expo-server@58.1.0: {}
 
-  expo-sharing@58.0.23(patch_hash=e886a75e866008d250bcbab91b8e7ea430a47fd53fbcb9acfec9d6fb47bc4728)(a401faf132b2fb4e7c6444596cf5bc03):
+  expo-sharing@58.0.23(patch_hash=7f2398603cfe1e80fa2a2c4685da4e4bcee5e6bebb588061b1686043aeac5510)(a401faf132b2fb4e7c6444596cf5bc03):
     dependencies:
       '@expo/config-plugins': 58.0.13(supports-color@8.1.1)(typescript@6.0.3)
       '@expo/config-types': 58.0.3

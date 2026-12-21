@@ -118,6 +118,7 @@ import * as CodexSchema from "effect-codex-app-server/schema";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -378,7 +379,10 @@ function canReuseCodexContextUsage(previous: ModelSelection, next: ModelSelectio
 export function codexProviderTurnTokenUsage(
   tokenUsage: CodexSchema.V2ThreadTokenUsageUpdatedNotification["tokenUsage"],
   updatedAt: string,
+  previousCacheWriteAt?: string,
 ) {
+  const lastCacheWriteAt =
+    (tokenUsage.last.cacheWriteInputTokens ?? 0) > 0 ? updatedAt : previousCacheWriteAt;
   return {
     usedTokens: Math.max(0, tokenUsage.last.totalTokens),
     maxTokens: tokenUsage.modelContextWindow ?? null,
@@ -386,6 +390,7 @@ export function codexProviderTurnTokenUsage(
     cachedInputTokens: Math.max(0, tokenUsage.last.cachedInputTokens),
     outputTokens: Math.max(0, tokenUsage.last.outputTokens),
     reasoningOutputTokens: Math.max(0, tokenUsage.last.reasoningOutputTokens),
+    ...(lastCacheWriteAt === undefined ? {} : { lastCacheWriteAt }),
     updatedAt,
   };
 }
@@ -631,6 +636,9 @@ class CodexAppServerRetiredError extends Schema.TaggedError<CodexAppServerRetire
     return "Codex app-server was retired and accepts no new work.";
   }
 }
+// Reading the in-memory thread list is cheap; even an error reply proves liveness.
+const CODEX_LIVENESS_PROBE_INTERVAL = "1 minute";
+const CODEX_LIVENESS_PROBE_TIMEOUT = "1 minute";
 
 function codexMcpAppResourceUri(item: CodexDynamicToolItem): string | undefined {
   if (item.type !== "mcpToolCall") return undefined;
@@ -1553,6 +1561,7 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   modelOutputSinceLateInterrupt?: true;
   hookStopReason?: string;
   appliedServiceTier?: string;
+  lastCacheWriteAt?: string | undefined;
   turnRetryAttempts?: Partial<Record<"capacity" | "lateInterrupt", number>>;
   turnRetryPending?: Deferred.Deferred<ActiveCodexTurnContext | undefined>;
   closedCommandItemIds?: ReadonlySet<string>;
@@ -2414,6 +2423,12 @@ export interface CodexAdapterOptions {
   readonly fileSystem: FileSystem.FileSystem;
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly serverConfig: ServerConfig["Service"];
+  /**
+   * How often the open app-server is probed for responsiveness. Null disables
+   * the probe; replay drivers reject unexpected outbound frames, so scenarios
+   * turn it off.
+   */
+  readonly livenessProbeInterval?: Duration.Input | null;
   /** Omitting this leaves late completions projection-only. */
   readonly continuationRequests?: {
     readonly offer: (
@@ -6155,7 +6170,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const tokenUsage = codexProviderTurnTokenUsage(
               payload.tokenUsage,
               DateTime.formatIso(yield* DateTime.now),
+              context.lastCacheWriteAt,
             );
+            context.lastCacheWriteAt = tokenUsage.lastCacheWriteAt;
             context.latestContextUsage = tokenUsage;
             yield* emitProviderEvent({
               type: "provider_turn.updated",
@@ -9779,6 +9796,44 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
           }
         });
+        // Drain buffered events before failing every run sharing this process.
+        const livenessProbeInterval =
+          adapterOptions.livenessProbeInterval === undefined
+            ? CODEX_LIVENESS_PROBE_INTERVAL
+            : adapterOptions.livenessProbeInterval;
+        if (livenessProbeInterval !== null) {
+          const unresponsive = Effect.gen(function* () {
+            while (true) {
+              yield* Effect.sleep(livenessProbeInterval);
+              const answered = yield* client
+                .request("thread/loaded/list", { limit: 1 })
+                .pipe(
+                  Effect.catchTags({ CodexAppServerRequestError: () => Effect.void }),
+                  Effect.timeoutOption(CODEX_LIVENESS_PROBE_TIMEOUT),
+                );
+              if (Option.isNone(answered)) {
+                return `Codex stopped responding: it did not answer a liveness check within ${CODEX_LIVENESS_PROBE_TIMEOUT}.`;
+              }
+            }
+          });
+          yield* Effect.raceFirst(
+            client.terminated,
+            // A probe that fails with a transport error is the termination above.
+            unresponsive.pipe(Effect.catch(() => Effect.never)),
+          ).pipe(
+            Effect.flatMap((cause) =>
+              Queue.fail(
+                events,
+                new ProviderAdapter.ProviderAdapterEventStreamError({
+                  driver: CODEX_PROVIDER,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+              ),
+            ),
+            Effect.forkIn(scope),
+          );
+        }
 
         const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
           instanceId: adapterOptions.instanceId,

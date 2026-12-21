@@ -39,6 +39,7 @@ const continueListForEnter = (value: string, start: number, end: number) =>
 export function composerCommandKeyHandler(input: {
   readonly keybindings: ChatComposerProps["keybindings"];
   readonly getShortcutContext: ChatComposerProps["getShortcutContext"];
+  readonly composerEmacsEditingEnabled: boolean;
   readonly sendShortcut: ChatComposerProps["settings"]["sendShortcut"];
   readonly composerRichTextEnabled: ChatComposerProps["settings"]["composerRichTextEnabled"];
   readonly routeKind: ChatComposerProps["routeKind"];
@@ -98,6 +99,7 @@ export function composerCommandKeyHandler(input: {
   const {
     keybindings,
     getShortcutContext,
+    composerEmacsEditingEnabled,
     sendShortcut,
     composerRichTextEnabled,
     routeKind,
@@ -255,6 +257,14 @@ export function composerCommandKeyHandler(input: {
     if (key === "Tab" && event.shiftKey && submissionIntent === null) {
       return applyListEdit(event, listOutdentForTab);
     }
+    const emacsMenuKey =
+      composerEmacsEditingEnabled &&
+      event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !event.isComposing &&
+      (key.toLowerCase() === "n" || key.toLowerCase() === "p");
     // Only menu-navigation keys need the pre-edit trigger; ordinary typing updates suggestions post-edit.
     const trigger =
       !isLiteralPendingAnswer &&
@@ -263,10 +273,17 @@ export function composerCommandKeyHandler(input: {
         key === "ArrowUp" ||
         key === "Enter" ||
         key === "Tab" ||
-        key === "ArrowRight")
+        key === "ArrowRight" ||
+        emacsMenuKey)
         ? resolveActiveComposerTrigger().trigger
         : null;
     const menuIsActive = trigger !== null;
+    if (menuIsActive && emacsMenuKey) {
+      if (composerMenuItemsRef.current.length > 0) {
+        nudgeComposerMenuHighlight(key.toLowerCase() === "n" ? "ArrowDown" : "ArrowUp");
+      }
+      return true;
+    }
     if (key === "Escape") {
       if (event.isComposing || event.keyCode === 229) return false;
       if (!menuIsActive && promptSuggestion !== null && promptRef.current.length === 0) {

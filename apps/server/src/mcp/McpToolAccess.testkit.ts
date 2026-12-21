@@ -1,3 +1,6 @@
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
@@ -109,3 +112,19 @@ export const idleThreadProjection = (
     updatedAt: shell.updatedAt,
   };
 };
+
+/** Defaults for MCP tests that do not exercise workspace preparation or branch discovery. */
+export const scheduledTaskDependenciesLayer = Layer.mergeAll(
+  Layer.mock(GitVcsDriver.GitVcsDriver)({
+    execute: () =>
+      Effect.succeed({
+        exitCode: ChildProcessSpawner.ExitCode(0),
+        stdout: ".git",
+        stderr: "",
+        stdoutTruncated: false,
+        stderrTruncated: false,
+      }),
+    listLocalBranchNames: () => Effect.succeed(["main"]),
+  }),
+  Layer.mock(ThreadLaunchService.ThreadLaunchService)({ checkWorktreeBase: () => Effect.void }),
+);

@@ -803,7 +803,7 @@ export function PreviewView({
       sessionId: randomUUID(),
       shortcuts: effectiveShortcutsForCommand(keybindings, "composer.dictation", {
         context: { previewFocus: true, previewOpen: true, editableFocus: true },
-      }),
+      }).flatMap((shortcut) => ("key" in shortcut ? [shortcut] : [])),
     };
     setAnnotationVoice(voice);
     const finishPick = () => {

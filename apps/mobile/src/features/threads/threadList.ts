@@ -1,3 +1,4 @@
+import { isFiledAsSettled } from "@t3tools/client-runtime/state/thread-settled";
 import {
   adjacentGroupMembers,
   threadGroupIcons,
@@ -17,7 +18,10 @@ import {
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadConnectionStatus,
+  resolveThreadProviderStack,
+} from "@t3tools/client-runtime/state/models";
 import {
   filterSearchableThreads,
   threadSearchMatchKey,
@@ -304,6 +308,7 @@ export function getThreadListOrderedSection(input: {
     const snoozed = effectiveSnoozed(thread, { now: input.now });
     const settled =
       thread.settledOverride === "settled" &&
+      isFiledAsSettled(thread) &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
     return (
       resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null }) ===
@@ -525,7 +530,15 @@ export function buildThreadListRowItems(input: {
   readonly resolve?: MessageResolver;
 }): ThreadListRowItem[] {
   const resolve = input.resolve ?? mSource;
-  const timeLabel = createThreadListTimeLabelResolver(resolve);
+  const elapsedTimeLabel = createThreadListTimeLabelResolver(resolve);
+  const timeLabel = (item: ThreadListItem, showSnoozeWakeLabel: boolean): string => {
+    if (!showSnoozeWakeLabel) {
+      if (item.variant === "slim" && resolveThreadConnectionStatus(item.thread) !== null)
+        return resolve(msg("Disconnected"));
+      if (item.thread.settleWhenIdleAt != null) return resolve(msg("Working"));
+    }
+    return elapsedTimeLabel(item, showSnoozeWakeLabel);
+  };
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
   const headings = input.groupHeadings ?? [];
   // A Snoozed heading that shows one wake time for its rows replaces their own labels.
@@ -779,8 +792,9 @@ export function buildThreadListItems(input: {
   const orderedPinned = adjacentGroupMembers(
     applyPendingThreadOrder(partition.pinnedThreads, "pinned", pending),
   );
+  // The working shelf's inbox order keeps manual reorders, so pending moves apply to it too.
   const orderedActive =
-    projectFolders !== null || workingShelfEnabled
+    projectFolders !== null
       ? partition.activeThreads
       : adjacentGroupMembers(
           applyPendingThreadOrder(partition.activeThreads, "active", pending),

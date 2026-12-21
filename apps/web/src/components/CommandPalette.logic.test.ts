@@ -3,9 +3,11 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";
 import {
+  buildBrowseGroups,
   buildProjectActionItems,
   buildThreadActionItems,
   filterCommandPaletteGroups,
+  findBrowseCompletionItem,
   reduceCommandPaletteUiState,
   resolveAddProjectEntry,
   createCommandPaletteSearchState,
@@ -412,5 +414,52 @@ describe("command palette search return", () => {
     state = reduceCommandPaletteSearchState(state, { type: "back" });
     expect(state.query).toBe(">new thread");
     expect(state.views).toHaveLength(0);
+  });
+});
+
+describe("findBrowseCompletionItem", () => {
+  const groups = buildBrowseGroups({
+    browseEntries: [
+      { name: "projects", fullPath: "/home/test/projects" },
+      { name: "projects-old", fullPath: "/home/test/projects-old" },
+    ],
+    browseQuery: "~/proj",
+    canBrowseUp: true,
+    upIcon: null,
+    directoryIcon: null,
+    browseUp: () => {},
+    browseTo: () => {},
+  });
+
+  it("completes the first directory instead of the parent-directory action", () => {
+    expect(findBrowseCompletionItem(groups, null)?.value).toBe("browse:/home/test/projects");
+  });
+
+  it("completes the highlighted directory", () => {
+    expect(findBrowseCompletionItem(groups, "browse:/home/test/projects-old")?.value).toBe(
+      "browse:/home/test/projects-old",
+    );
+  });
+
+  it.each(["browse:up", "browse:/home/test/missing"])(
+    "falls back to the first directory for %s",
+    (highlightedItemValue) => {
+      expect(findBrowseCompletionItem(groups, highlightedItemValue)?.value).toBe(
+        "browse:/home/test/projects",
+      );
+    },
+  );
+
+  it("leaves Tab alone when there are no directory suggestions", () => {
+    expect(findBrowseCompletionItem([], null)).toBeNull();
+    expect(
+      findBrowseCompletionItem(
+        groups.map((group) => ({
+          ...group,
+          items: group.items.map((item) => ({ ...item, disabled: true })),
+        })),
+        null,
+      ),
+    ).toBeNull();
   });
 });

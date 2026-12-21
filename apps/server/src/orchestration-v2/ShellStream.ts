@@ -39,6 +39,7 @@ import type * as OrchestrationEventStore from "../persistence/OrchestrationEvent
 import { bufferLatestLiveStream } from "./LiveStreamBudget.ts";
 import type { ActiveShellIndexEntry } from "./ProjectionStore.ts";
 import type { ShellChanges } from "./ShellChangeLog.ts";
+import { projectSnapshotRevision } from "@t3tools/shared/reconnectSnapshots";
 
 type ShellDelta = Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>;
 
@@ -842,10 +843,21 @@ export function shellStreamItemsFromInitialSnapshot(input: {
   return [authoritative, enrichmentSnapshotItem(input.snapshot, rootsToConfirmNull)];
 }
 
+const encodeProjects = Schema.encodeSync(Schema.Array(ProjectShellSchema));
+
 export function shellStreamItemsFromResumeSnapshot(input: {
   readonly snapshot: OrchestrationV2ShellSnapshot;
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
+  /** The client's hash of its projects; a match means the enrichment frame would change nothing. */
+  readonly projectsRevision?: string | undefined;
 }): ReadonlyArray<Extract<OrchestrationV2ShellStreamItem, { readonly kind: "snapshot" }>> {
+  if (
+    input.projectsRevision !== undefined &&
+    // Hash the projects as the client received them; encoding trims text fields.
+    input.projectsRevision === projectSnapshotRevision(encodeProjects(input.snapshot.projects))
+  ) {
+    return [];
+  }
   if (input.resolvedRepositoryIdentityRoots.length === 0) {
     return [];
   }
