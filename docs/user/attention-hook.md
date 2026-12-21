@@ -1,7 +1,7 @@
 # Attention hook
 
-Tell another program when a thread starts or stops waiting on you, or a run ends: for
-example to light a keyboard or play a sound. Each server reports only the threads it
+Tell another program which threads wait on you and which finished runs you haven't
+opened yet: for example to light a keyboard or play a sound. Each server reports only the threads it
 runs, so with several linked machines each change is reported once.
 
 ## Setup
@@ -39,10 +39,12 @@ The hook is off while `urls` is empty and `command` is empty.
 
 - `attention`: the thread waits on you (an approval, a question, a background task that
   needs you). Requests older than 6 hours count as abandoned.
-- `done` / `failed`: a run just ended. Sent once, when the run ends.
-- `clear`: the thread no longer waits on you.
+- `done` / `failed`: the latest run ended and you haven't opened the thread since. Lasts
+  until you open it. Only threads you started: a sub-agent or delegated task ending is not
+  reported (its questions are). Runs that ended more than 6 hours ago don't count.
+- `clear`: none of the above.
 
 At startup and every `repeatSeconds` the server sends `full: true` with every thread in
-`attention` (an empty list when none). A receiver can drop this machine's threads that the
+`attention`, `done` or `failed` (an empty list when none). A receiver can drop this machine's threads that the
 list leaves out, and expire threads that stop being repeated, so a missed message or a
 server that went away never leaves a stale state behind.
