@@ -530,7 +530,11 @@ describe("Spec: RPC Session, Wire Protocol, and Server Config Stream", () => {
             expect(live[1].payload.settings).toEqual(nextSettings);
           }
           if (live[2]?.type === "keybindingsUpdated") {
-            expect(live[2].payload.keybindings).toHaveLength(DEFAULT_RESOLVED_KEYBINDINGS.length);
+            // The override replaces every default terminal.toggle rule, including the fork's leader+j.
+            expect(live[2].payload.keybindings).toHaveLength(
+              DEFAULT_RESOLVED_KEYBINDINGS.filter((r) => r.command !== "terminal.toggle").length +
+                overrideRule.length,
+            );
             expect(
               live[2].payload.keybindings.filter((r) => r.command === "terminal.toggle"),
             ).toEqual(overrideRule);

@@ -677,6 +677,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     : baseServerConfig;
   const adapter = yield* CodexAdapter.makeCodexAdapter({
     instanceId: CODEX_DEFAULT_INSTANCE_ID,
+    livenessProbeInterval: null,
     settings: DEFAULT_CODEX_SETTINGS,
     environment: {},
     clientFactory: {
