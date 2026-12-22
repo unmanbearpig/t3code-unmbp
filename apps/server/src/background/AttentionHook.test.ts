@@ -68,7 +68,11 @@ const request = (createdAt: string) => ({
 });
 
 const at = (ms: number) => DateTime.makeUnsafe(ms);
-const run = { latestRunId: RunId.make("run"), latestRunCompletedAt: at(NOW_MS - 60_000) };
+const run = {
+  latestRunId: RunId.make("run"),
+  latestRunCompletedAt: at(NOW_MS - 60_000),
+  lastVisitedAt: at(NOW_MS - 120_000),
+};
 
 describe("AttentionHook.threadAttention", () => {
   it("waits on the user while a recent request is pending", () => {
@@ -104,6 +108,32 @@ describe("AttentionHook.threadAttention", () => {
       threadAttention(shell({ status: "idle", ...run, lastVisitedAt: at(NOW_MS) }), NOW_MS),
       "clear",
     );
+  });
+
+  it("shows nothing for threads the sidebar gives no Completed badge", () => {
+    const done = { status: "completed" as const, ...run };
+    for (const overrides of [
+      { settledOverride: "settled" as const, settledAt: at(NOW_MS) },
+      { snoozedUntil: at(NOW_MS + 60_000), snoozedAt: at(NOW_MS) },
+      { lastVisitedAt: null },
+      { latestRunQuiet: true },
+    ]) {
+      assert.strictEqual(threadAttention(shell({ ...done, ...overrides }), NOW_MS), "clear");
+    }
+    assert.strictEqual(
+      threadAttention(shell({ ...done, snoozedUntil: at(NOW_MS - 1000) }), NOW_MS),
+      "done",
+    );
+  });
+
+  it("holds done, not failed, while awaited background work runs", () => {
+    const task = { taskId: "task", kind: "command" as const, description: "Wait", awaited: true };
+    const pendingBackgroundTasks = [task] as unknown as NonNullable<
+      OrchestrationV2ThreadShell["pendingBackgroundTasks"]
+    >;
+    const held = { ...run, pendingBackgroundTasks };
+    assert.strictEqual(threadAttention(shell({ status: "idle", ...held }), NOW_MS), "working");
+    assert.strictEqual(threadAttention(shell({ status: "failed", ...held }), NOW_MS), "failed");
   });
 
   it("ignores old runs, threads without runs and archived threads", () => {

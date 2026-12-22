@@ -42,6 +42,8 @@ The hook is off while `urls` is empty and `command` is empty.
 - `done` / `failed`: the latest run ended and you haven't opened the thread since. Lasts
   until you open it. Only threads you started: a sub-agent or delegated task ending is not
   reported (its questions are). Runs that ended more than 6 hours ago don't count.
+  As in the sidebar, settled and snoozed threads don't count, and `done` waits for
+  background work the agent is waiting on.
 - `clear`: none of the above.
 
 At startup and every `repeatSeconds` the server sends `full: true` with every thread in

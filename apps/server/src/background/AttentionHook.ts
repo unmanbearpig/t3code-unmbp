@@ -16,14 +16,15 @@ import * as Stream from "effect/Stream";
 import * as NodeOS from "node:os";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-import type {
-  AttentionHookSettings,
-  ApplicationStoredEvent,
-  OrchestrationV2StoredEvent,
-  OrchestrationV2ThreadShell,
-  ProjectId,
+import {
+  type AttentionHookSettings,
+  type ApplicationStoredEvent,
+  type OrchestrationV2StoredEvent,
+  type OrchestrationV2ThreadShell,
+  type ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -55,7 +56,6 @@ export interface AttentionPayload {
 
 const ACTIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
-/** What a thread means for the user right now. */
 /** Sub-agents and delegated tasks: their runs ending is not news, their questions are. */
 export function isChildThread(shell: OrchestrationV2ThreadShell): boolean {
   return (
@@ -66,8 +66,8 @@ export function isChildThread(shell: OrchestrationV2ThreadShell): boolean {
 }
 
 /**
- * What a thread means for the user right now. done and failed last until the user opens
- * the thread after the run ended (lastVisitedAt), for runs that ended in the last 6 hours.
+ * done and failed last until the user opens the thread, for runs that ended in the last
+ * 6 hours. Keep in step with the sidebar's badges: resolveThreadStatusPill, hasUnseenCompletion.
  */
 export function threadAttention(shell: OrchestrationV2ThreadShell, nowMs: number): ThreadAttention {
   if (shell.archivedAt !== null || shell.deletedAt !== null) return "clear";
@@ -84,9 +84,15 @@ export function threadAttention(shell: OrchestrationV2ThreadShell, nowMs: number
   if (completedAt === null) return "clear";
   const completedMs = DateTime.toEpochMillis(completedAt);
   if (nowMs - completedMs > STALE_REQUEST_MS) return "clear";
+  if (shell.settledOverride === "settled") return "clear";
+  if (shell.snoozedUntil != null && DateTime.toEpochMillis(shell.snoozedUntil) > nowMs) {
+    return "clear";
+  }
   const visitedAt = shell.lastVisitedAt ?? null;
   if (visitedAt !== null && DateTime.toEpochMillis(visitedAt) >= completedMs) return "clear";
   if (shell.status === "failed") return "failed";
+  if (backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])) return "working";
+  if (visitedAt === null || shell.latestRunQuiet === true) return "clear";
   if (shell.status === "completed" || shell.status === "idle") return "done";
   return "clear";
 }
@@ -266,6 +272,8 @@ export const layer = Layer.effectDiscard(
     const repeat = Effect.gen(function* () {
       const seconds = (yield* settingsService.getSettings).attentionHook.repeatSeconds;
       yield* Effect.sleep(Duration.seconds(seconds));
+      // Runs age out and snoozes end without an event, so look again before repeating.
+      yield* observe([...(yield* Ref.get(states)).keys()].map((id) => ThreadId.make(id)));
       yield* snapshot;
     }).pipe(Effect.forever);
 
