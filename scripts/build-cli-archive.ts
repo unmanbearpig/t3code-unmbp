@@ -659,8 +659,12 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   });
 
   const executablePath = path.join(contentDir, executableName);
-  if (input.platform === "linux") {
+  // ldd cannot read another architecture's binary; a cross-built archive relies on the
+  // target's own libatomic (present on Debian and Raspberry Pi OS).
+  if (input.platform === "linux" && input.arch === (yield* HostProcess.Architecture)) {
     yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+  } else if (input.platform === "linux") {
+    yield* Effect.logWarning(`Cross-built ${input.arch} archive: libatomic.so.1 is not bundled.`);
   }
   if (input.platform === "linux" && input.arch === "arm64") {
     const bytes = yield* fs.readFile(executablePath);
