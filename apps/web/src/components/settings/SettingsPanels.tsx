@@ -1484,7 +1484,7 @@ export function ChatSettingsPanel() {
       <SettingsSection id="follow-ups" title={gt`Follow-ups`}>
         <SettingsRow
           {...setting("composer-emacs-editing")}
-          description="Use Ctrl and Alt to move, select, delete, and kill/yank text in the composer. Editing keys take priority over app shortcuts while you type."
+          description="Use Ctrl and Alt to move, select, delete, and kill/yank text in the composer and other text boxes. Editing keys take priority over app shortcuts while you type."
           resetAction={
             settings.composerEmacsEditingEnabled !==
             DEFAULT_UNIFIED_SETTINGS.composerEmacsEditingEnabled ? (

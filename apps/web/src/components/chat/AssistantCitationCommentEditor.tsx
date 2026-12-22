@@ -16,7 +16,7 @@ import { flushSync } from "react-dom";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { createTextareaEmacsHandler } from "~/lib/textareaEmacs";
+import { createTextFieldEmacsHandler } from "~/lib/textFieldEmacs";
 import { isMacPlatform } from "~/lib/utils";
 import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
 import {
@@ -73,7 +73,7 @@ export function AssistantCitationCommentEditor({
   const locale = useFormattingLocale();
   const [comment, setComment] = useState(citation.comment ?? "");
   const emacsEditingEnabled = useClientSettings((settings) => settings.composerEmacsEditingEnabled);
-  const [handleEmacsKeyDown] = useState(createTextareaEmacsHandler);
+  const [handleEmacsKeyDown] = useState(createTextFieldEmacsHandler);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const localInputRef = useRef<HTMLTextAreaElement | null>(null);

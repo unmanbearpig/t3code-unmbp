@@ -43,6 +43,7 @@ import {
 } from "./lib/composerEmacsShortcuts";
 import { isTextboxNewlineShortcut } from "./lib/textboxNewline";
 import { isSecretInputKillShortcut } from "./lib/secretInputEditing";
+import { isTextFieldEmacsShortcut } from "./lib/textFieldEmacs";
 
 export interface ShortcutEventLike extends SharedShortcutEventLike {
   leaderKey?: boolean;
@@ -339,7 +340,8 @@ function matchShortcutCommand(
     if (
       (isTextboxNewlineShortcut(event, target) ||
         isComposerEmacsEditingShortcut(event, target) ||
-        isSecretInputKillShortcut(event, target)) &&
+        isSecretInputKillShortcut(event, target) ||
+        isTextFieldEmacsShortcut(event, target)) &&
       !readContext().terminalFocus
     ) {
       return null;

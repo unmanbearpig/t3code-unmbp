@@ -1,4 +1,4 @@
-interface EditingKeyEvent {
+export interface EditingKeyEvent {
   key: string;
   code?: string;
   ctrlKey: boolean;
@@ -6,6 +6,7 @@ interface EditingKeyEvent {
   metaKey: boolean;
   shiftKey: boolean;
   isComposing?: boolean;
+  keyCode?: number;
   repeat?: boolean;
 }
 
