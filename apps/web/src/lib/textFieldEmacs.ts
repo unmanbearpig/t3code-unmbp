@@ -1,4 +1,10 @@
-import { composerEmacsAction } from "./composerEmacsShortcuts";
+import { isLeaderShortcutEvent } from "../appShortcutEvents";
+import { composerEmacsAction, type EditingKeyEvent } from "./composerEmacsShortcuts";
+
+type TextField = HTMLInputElement | HTMLTextAreaElement;
+
+const isSecret = (field: TextField) =>
+  field.type === "password" || field.hasAttribute("data-secret-input");
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -29,18 +35,18 @@ function wordPosition(text: string, position: number, direction: -1 | 1) {
 }
 
 function moveLine(
-  textarea: HTMLTextAreaElement,
+  field: TextField,
   head: number,
   direction: -1 | 1,
   extend: boolean,
   select: (position: number) => void,
 ) {
   // Chromium's selection follows soft-wrapped lines inside a textarea.
-  const { selectionStart, selectionEnd, value } = textarea;
-  textarea.ownerDocument
+  const { selectionStart, selectionEnd, value } = field;
+  field.ownerDocument
     .getSelection()
     ?.modify?.(extend ? "extend" : "move", direction === -1 ? "backward" : "forward", "line");
-  if (textarea.selectionStart !== selectionStart || textarea.selectionEnd !== selectionEnd) return;
+  if (field.selectionStart !== selectionStart || field.selectionEnd !== selectionEnd) return;
 
   const lineStart = lineStartAt(value, head);
   const targetStart =
@@ -56,36 +62,50 @@ function moveLine(
 }
 
 /** Browsers scroll to a scripted caret only when the field gains focus. */
-function revealCaret(textarea: HTMLTextAreaElement) {
-  if (textarea.scrollHeight <= textarea.clientHeight) return;
-  textarea.blur();
-  textarea.focus();
+function revealCaret(field: TextField) {
+  if (field.scrollHeight <= field.clientHeight && field.scrollWidth <= field.clientWidth) {
+    return;
+  }
+  // Fields commit, close, or select all on these events, and focus never really moves.
+  const listeners = new AbortController();
+  const stop = (event: Event) => event.stopImmediatePropagation();
+  for (const type of ["blur", "focusout", "focus", "focusin", "change"]) {
+    field.ownerDocument.defaultView?.addEventListener(type, stop, {
+      capture: true,
+      signal: listeners.signal,
+    });
+  }
+  field.blur();
+  field.focus();
+  listeners.abort();
 }
 
 /** Native editing keeps browser undo and React's controlled value in sync. */
-function replaceRange(textarea: HTMLTextAreaElement, from: number, to: number, text: string) {
+function replaceRange(field: TextField, from: number, to: number, text: string) {
   if (from === to && !text) return;
-  textarea.setSelectionRange(from, to);
-  const document = textarea.ownerDocument;
+  field.setSelectionRange(from, to);
+  const document = field.ownerDocument;
   if (text ? document.execCommand("insertText", false, text) : document.execCommand("delete")) {
     return;
   }
-  textarea.setRangeText(text, from, to, "end");
-  textarea.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  field.setRangeText(text, from, to, "end");
+  field.dispatchEvent(new InputEvent("input", { bubbles: true }));
 }
 
-/** Plain-text counterpart of the composer's Emacs handler; the kill buffer belongs to one textarea. */
-export function createTextareaEmacsHandler() {
+/** Plain-text counterpart of the composer's Emacs handler; the kill buffer belongs to the caller. */
+export function createTextFieldEmacsHandler() {
   let killed = "";
-  let afterKill: { value: string; position: number } | null = null;
-  return (event: KeyboardEvent, textarea: HTMLTextAreaElement): boolean => {
+  let afterKill: { field: TextField; value: string; position: number } | null = null;
+  return (event: KeyboardEvent, field: TextField): boolean => {
     const action = composerEmacsAction(event);
-    if (!action || textarea.readOnly || textarea.disabled) {
+    if (!action || field.readOnly || field.disabled) {
       afterKill = null;
       return false;
     }
-    const { value, selectionStart: start, selectionEnd: end } = textarea;
-    const backward = textarea.selectionDirection === "backward";
+    const { value } = field;
+    const start = field.selectionStart ?? 0;
+    const end = field.selectionEnd ?? start;
+    const backward = field.selectionDirection === "backward";
     const head = backward ? start : end;
     const anchor = backward ? end : start;
     const extend = event.shiftKey && event.key !== "<" && event.key !== ">";
@@ -97,13 +117,13 @@ export function createTextareaEmacsHandler() {
 
     const move = (position: number) => {
       if (extend) {
-        textarea.setSelectionRange(
+        field.setSelectionRange(
           Math.min(anchor, position),
           Math.max(anchor, position),
           position < anchor ? "backward" : "forward",
         );
       } else {
-        textarea.setSelectionRange(position, position);
+        field.setSelectionRange(position, position);
       }
     };
     const kill = (target: number) => {
@@ -111,11 +131,16 @@ export function createTextareaEmacsHandler() {
       const to = start === end ? Math.max(head, target) : end;
       if (from === to) return;
       const text = value.slice(from, to);
-      const continues = previousKill?.value === value && previousKill.position === head;
+      replaceRange(field, from, to, "");
+      // A secret must not become yankable into a visible field.
+      if (isSecret(field)) return;
+      const continues =
+        previousKill?.field === field &&
+        previousKill.value === value &&
+        previousKill.position === head;
       if (!continues) killed = text;
       else killed = target < head ? text + killed : killed + text;
-      replaceRange(textarea, from, to, "");
-      afterKill = { value: textarea.value, position: from };
+      afterKill = { field: field, value: field.value, position: from };
     };
 
     switch (action) {
@@ -139,7 +164,7 @@ export function createTextareaEmacsHandler() {
         break;
       case "previousLine":
       case "nextLine":
-        moveLine(textarea, head, action === "previousLine" ? -1 : 1, extend, move);
+        moveLine(field, head, action === "previousLine" ? -1 : 1, extend, move);
         break;
       case "documentStart":
         move(0);
@@ -148,10 +173,10 @@ export function createTextareaEmacsHandler() {
         move(value.length);
         break;
       case "backspace":
-        replaceRange(textarea, start === end ? characterPosition(value, head, -1) : start, end, "");
+        replaceRange(field, start === end ? characterPosition(value, head, -1) : start, end, "");
         break;
       case "delete":
-        replaceRange(textarea, start, start === end ? characterPosition(value, head, 1) : end, "");
+        replaceRange(field, start, start === end ? characterPosition(value, head, 1) : end, "");
         break;
       case "killStart":
         kill(lineStart);
@@ -167,14 +192,14 @@ export function createTextareaEmacsHandler() {
         kill(wordPosition(value, head, 1));
         break;
       case "yank":
-        if (killed) replaceRange(textarea, start, end, killed);
+        if (killed) replaceRange(field, start, end, killed);
         break;
       case "newline":
-        replaceRange(textarea, start, end, "\n");
+        replaceRange(field, start, end, "\n");
         break;
       case "openLine":
-        replaceRange(textarea, start, end, "\n");
-        textarea.setSelectionRange(start, start);
+        replaceRange(field, start, end, "\n");
+        field.setSelectionRange(start, start);
         break;
       case "transpose": {
         if (start !== end) break;
@@ -182,14 +207,59 @@ export function createTextareaEmacsHandler() {
         if (middle <= lineStart || head === lineStart) break;
         const from = characterPosition(value, middle, -1);
         const to = characterPosition(value, middle, 1);
-        replaceRange(textarea, from, to, value.slice(middle, to) + value.slice(from, middle));
+        replaceRange(field, from, to, value.slice(middle, to) + value.slice(from, middle));
         break;
       }
     }
-    revealCaret(textarea);
+    revealCaret(field);
     // Claim even a no-op so an app or browser shortcut cannot run.
     event.preventDefault();
     event.stopPropagation();
     return true;
+  };
+}
+
+const TEXT_INPUT_TYPES = new Set(["text", "search", "url", "tel", "password"]);
+const MULTILINE_ACTIONS = new Set(["previousLine", "nextLine", "newline", "openLine"]);
+let isEnabled = () => false;
+
+/** Capture-phase app shortcuts yield to these keys in every plain text field. */
+export function isTextFieldEmacsShortcut(
+  event: EditingKeyEvent,
+  target: EventTarget | null | undefined,
+): target is TextField {
+  const action = composerEmacsAction(event);
+  if (!action || event.keyCode === 229 || !isEnabled() || isLeaderShortcutEvent(event)) {
+    return false;
+  }
+  if (typeof HTMLInputElement === "undefined") return false;
+  if (target instanceof HTMLInputElement) {
+    // Lists beside a single-line field keep their own up and down keys.
+    if (!TEXT_INPUT_TYPES.has(target.type) || MULTILINE_ACTIONS.has(action)) return false;
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") return false;
+  } else if (!(target instanceof HTMLTextAreaElement)) {
+    return false;
+  }
+  return (
+    !target.readOnly &&
+    !target.disabled &&
+    !target.closest(
+      "[data-keybinding-capture], [data-terminal-owner], [data-remote-keyboard], .t3-ghostty-input",
+    )
+  );
+}
+
+export function installTextFieldEmacsEditing(target: Window, enabled: () => boolean): () => void {
+  isEnabled = enabled;
+  const handle = createTextFieldEmacsHandler();
+  const onKeyDown = (event: KeyboardEvent) => {
+    const field = event.target;
+    if (event.defaultPrevented || !isTextFieldEmacsShortcut(event, field)) return;
+    handle(event, field);
+  };
+  target.addEventListener("keydown", onKeyDown, true);
+  return () => {
+    target.removeEventListener("keydown", onKeyDown, true);
+    isEnabled = () => false;
   };
 }

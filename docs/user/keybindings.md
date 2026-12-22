@@ -77,8 +77,9 @@ text boxes, even when Emacs / readline editing is off.
 
 Enable **Settings → General → Emacs / readline editing** to use these keys in
 the web and desktop message composer, in both rich text and plain Markdown modes,
-and in the comment box that opens when you cite text.
-The composer takes priority over conflicting app shortcuts while it has focus.
+and in the app's other text boxes, such as search fields, dialogs, and comments.
+In single-line fields, Ctrl+N, Ctrl+P, Ctrl+J, Ctrl+O, and Alt+Up / Alt+Down keep
+their usual behavior. The focused text box takes priority over conflicting app shortcuts.
 Turn the setting off to restore the default behavior. Super/Command is unchanged.
 Ctrl+D deletes the selected text or the following character. At the end of a
 nonempty prompt it does nothing. In an empty prompt it settles the thread and
@@ -103,6 +104,8 @@ opens the next thread you can act on. Use `ctrl+d` for Control on every platform
 Add Shift to movement keys to select text. Alt+< and Alt+> move to prompt
 boundaries without extending the selection. Ctrl+K at line end kills the newline.
 Consecutive kills combine; yank retains formatting and embedded references.
+The composer has its own kill buffer; other text boxes share one, and text killed in
+a password field is not kept.
 The kill buffer belongs to the mounted composer, so switching threads or toggling
 rich text can clear it. Terminal key handling is unchanged.
 
