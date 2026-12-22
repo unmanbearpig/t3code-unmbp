@@ -29,6 +29,7 @@ import type {
   ServerAuthInternalError,
   ServerAuthInvalidCredentialError,
 } from "./EnvironmentAuth.ts";
+import { isStorageFullError } from "../storageFull.ts";
 import * as PayloadSigner from "./PayloadSigner.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import {
@@ -1034,22 +1035,27 @@ const make = Effect.gen(function* () {
         });
       }
       yield* input.consumeProof;
-      const expiresAt = DateTime.add(now, { milliseconds: Duration.toMillis(input.ttl) });
-      const extended = yield* authSessions
-        .extend({
-          sessionId: claims.sid,
-          expiresAt: DateTime.add(now, { milliseconds: Duration.toMillis(input.renewalWindow) }),
-          now,
-        })
+      const renewedUntil = DateTime.add(now, {
+        milliseconds: Duration.toMillis(input.renewalWindow),
+      });
+      const sessionExpiresAt = yield* authSessions
+        .extend({ sessionId: claims.sid, expiresAt: renewedUntil, now })
         .pipe(
+          Effect.map((extended) => (extended ? Option.some(renewedUntil) : Option.none())),
+          // The row was just read as live, so a full disk costs the extension, not the access.
+          Effect.catchIf(isStorageFullError, () => Effect.succeedSome(row.value.expiresAt)),
           Effect.mapError(
             (cause) => new SessionCredentialIssueError({ sessionId: claims.sid, cause }),
           ),
         );
       // A revoke can land between the read above and the update.
-      if (!extended) {
+      if (Option.isNone(sessionExpiresAt)) {
         return yield* new SessionTokenNotRenewableError({ sessionId: claims.sid });
       }
+      const expiresAt = DateTime.min(
+        DateTime.add(now, { milliseconds: Duration.toMillis(input.ttl) }),
+        sessionExpiresAt.value,
+      );
       const renewedToken = yield* signClaims({
         ...claims,
         iat: now.epochMilliseconds,

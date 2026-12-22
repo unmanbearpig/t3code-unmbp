@@ -61,6 +61,7 @@ import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpServer from "effect/http/HttpServer";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { recordReplayMarker } from "../auth/recordReplayMarker.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -322,15 +323,7 @@ export function consumeCloudReplayGuards(input: {
 }) {
   return Effect.forEach(
     input.names,
-    (name) =>
-      input.secrets.create(name, input.value).pipe(
-        Effect.as(true),
-        Effect.catchIf(ServerSecretStore.isSecretStoreError, (error) =>
-          ServerSecretStore.isSecretAlreadyExistsError(error)
-            ? Effect.succeed(false)
-            : Effect.fail(error),
-        ),
-      ),
+    (name) => recordReplayMarker(input.secrets, name, input.value),
     { concurrency: input.names.length },
   ).pipe(Effect.map((created) => created.every(Boolean)));
 }
