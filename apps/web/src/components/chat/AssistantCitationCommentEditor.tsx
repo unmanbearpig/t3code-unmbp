@@ -11,7 +11,9 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { createTextareaEmacsHandler } from "~/lib/textareaEmacs";
 import { isMacPlatform } from "~/lib/utils";
 import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
 import {
@@ -67,6 +69,8 @@ export function AssistantCitationCommentEditor({
   const gt = useGT();
   const locale = useFormattingLocale();
   const [comment, setComment] = useState(citation.comment ?? "");
+  const emacsEditingEnabled = useClientSettings((settings) => settings.composerEmacsEditingEnabled);
+  const [handleEmacsKeyDown] = useState(createTextareaEmacsHandler);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const keepEditingRef = useRef<HTMLButtonElement>(null);
   const localInputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -176,6 +180,7 @@ export function AssistantCitationCommentEditor({
         <textarea
           ref={textareaRef}
           readOnly={speech.freezesEditor}
+          data-composer-emacs={emacsEditingEnabled ? "true" : "false"}
           aria-label={gt`Comment on selected text`}
           aria-description={gt`Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.`}
           aria-invalid={commentTooLong || undefined}
@@ -195,6 +200,13 @@ export function AssistantCitationCommentEditor({
             if (confirmingDiscard) keepEditingRef.current?.focus();
           }}
           onKeyDown={(event) => {
+            if (
+              emacsEditingEnabled &&
+              event.keyCode !== 229 &&
+              handleEmacsKeyDown(event.nativeEvent, event.currentTarget)
+            ) {
+              return;
+            }
             if (
               event.key === "Enter" &&
               !event.shiftKey &&
