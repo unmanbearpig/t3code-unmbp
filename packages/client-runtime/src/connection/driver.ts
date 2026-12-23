@@ -475,8 +475,15 @@ export const make = Effect.gen(function* () {
           const opened = yield* sessions.connect(prepared);
           yield* reportProgress({ stage: "synchronizing", prepared, session: opened });
           yield* opened.ready;
+          const config = yield* opened.initialConfig;
+          yield* remote.rememberConnectedHost(
+            prepared.httpBaseUrl,
+            Option.some(config.environment),
+          );
           return opened;
         }).pipe(
+          // Not on interruption: a replacement socket is dropped when the old one answers its probe.
+          Effect.tapError(() => remote.rememberConnectedHost(prepared.httpBaseUrl, Option.none())),
           Effect.catchIf(
             (error) =>
               directBearerToken !== undefined &&

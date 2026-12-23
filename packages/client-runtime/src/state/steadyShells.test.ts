@@ -602,6 +602,64 @@ describe("createSteadyShellAtoms", () => {
     release();
   });
 
+  it("holds fresh rows for a host that just dropped, not for one down since before the resume", () => {
+    const catalog = Atom.make<EnvironmentCatalogState>({
+      isReady: true,
+      entries: new Map([
+        [A, entry(A)],
+        [B, entry(B)],
+      ]),
+    });
+    const [oldA, second, third] = [snapshot(1), snapshot(2), snapshot(3)];
+    const snapshotA = Atom.make<OrchestrationV2ShellSnapshot | null>(oldA);
+    const snapshotB = Atom.make<OrchestrationV2ShellSnapshot | null>(snapshot(9));
+    const connections = Atom.family((_: EnvironmentId) => Atom.make(connected));
+    const foreground = Atom.make(0);
+    const shellStates = Atom.family((_: EnvironmentId) =>
+      Atom.make<EnvironmentShellState>({ ...EMPTY_SHELL_STATE, status: "live" }),
+    );
+    const steady = createSteadyShellAtoms({
+      catalogValueAtom: catalog,
+      snapshotAtom: (environmentId) => (environmentId === A ? snapshotA : snapshotB),
+      shellStateAtom: shellStates,
+      rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
+      connectionStateAtom: connections,
+      serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
+      foregroundAtom: foreground,
+    });
+    const registry = AtomRegistry.make();
+    const release = registry.mount(steady.snapshotAtom(A));
+    const set = (environmentId: EnvironmentId, state: Partial<SupervisorConnectionState>) =>
+      registry.set(
+        connections(environmentId),
+        AsyncResult.success<SupervisorConnectionState>({
+          ...AVAILABLE_CONNECTION_STATE,
+          desired: true,
+          ...state,
+        }),
+      );
+    const resume = (count: number, rows: OrchestrationV2ShellSnapshot) => {
+      registry.set(foreground, count);
+      set(B, { phase: "connecting", stage: "preparing", attempt: 1 });
+      registry.set(shellStates(B), { ...EMPTY_SHELL_STATE, status: "cached" });
+      set(A, { phase: "connected", confirmedResumes: count });
+      registry.set(snapshotA, rows);
+    };
+
+    // B went to sleep while the app was away, so A's fresh rows wait for it.
+    resume(1, second);
+    expect(registry.get(steady.snapshotAtom(A))).toBe(oldA);
+    vi.advanceTimersByTime(WINDOW);
+    expect(registry.get(steady.snapshotAtom(A))).toBe(second);
+
+    // It failed to answer, so the next resume does not wait for it.
+    set(B, { phase: "backoff", attempt: 1, retryAt: 600_000 });
+    vi.advanceTimersByTime(TRAILING);
+    resume(2, third);
+    expect(registry.get(steady.snapshotAtom(A))).toBe(third);
+    release();
+  });
+
   it("keeps unconfirmed rows stale through a missed probe's retries, after a delay", () => {
     const catalog = Atom.make<EnvironmentCatalogState>({
       isReady: true,
@@ -690,10 +748,10 @@ describe("createSteadyShellAtoms", () => {
     expect(shown()).toEqual([[A], [A]]);
 
     // A's probe times out, as traced on a device: a first attempt, a backoff, then a second
-    // attempt. Its rows stay stale throughout; the header falls back to the reconnect statuses.
+    // attempt. Its rows stay stale throughout; B is connected, so the header stops waiting for A.
     const lastFailure = new ConnectionTransientError({ reason: "timeout", detail: "no answer" });
     setA({ phase: "connecting", stage: "preparing", attempt: 1 });
-    expect(shown()).toEqual([[A], [A]]);
+    expect(shown()).toEqual([[A], []]);
     setA({ phase: "backoff", attempt: 1, lastFailure, retryAt: 60_000 });
     expect(shown()).toEqual([[A], []]);
     setA({ phase: "connecting", stage: "preparing", attempt: 2, lastFailure }, "synchronizing");

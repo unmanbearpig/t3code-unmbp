@@ -308,6 +308,10 @@ export function rpcSocketUrl(wsBaseUrl: string): URL {
   return url;
 }
 
+/** The HTTP request the server sees for this upgrade, which is what a proof signs. */
+const upgradeProofUrl = (url: URL) =>
+  `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`;
+
 export const resolveDirectBearerWebSocketConnection = Effect.fn(
   "clientRuntime.authorization.resolveDirectBearerWebSocketConnection",
 )(function* (input: {
@@ -321,6 +325,32 @@ export const resolveDirectBearerWebSocketConnection = Effect.fn(
   return {
     socketUrl: url.toString(),
     socketHeaders: { authorization: `Bearer ${input.bearerToken}` },
+  };
+});
+
+/** Authenticates the upgrade with the access token itself, so it needs no ticket request. */
+export const resolveDirectDpopWebSocketConnection = Effect.fn(
+  "clientRuntime.authorization.resolveDirectDpopWebSocketConnection",
+)(function* <E>(input: {
+  readonly wsBaseUrl: string;
+  readonly accessToken: string;
+  readonly createProof: (input: {
+    readonly method: "GET";
+    readonly url: string;
+    readonly accessToken: string;
+  }) => Effect.Effect<string, E>;
+  readonly clientMetadata?: AuthClientPresentationMetadata;
+}) {
+  const url = rpcSocketUrl(input.wsBaseUrl);
+  const dpop = yield* input.createProof({
+    method: "GET",
+    url: upgradeProofUrl(url),
+    accessToken: input.accessToken,
+  });
+  appendClientConnectionParams(url, input.clientMetadata, "direct", yield* readClientOwnerParams);
+  return {
+    socketUrl: url.toString(),
+    socketHeaders: { authorization: `DPoP ${input.accessToken}`, dpop },
   };
 });
 
@@ -389,7 +419,7 @@ export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   const url = rpcSocketUrl(input.wsBaseUrl);
   const upgradeProof = yield* input.createProof({
     method: "GET",
-    url: `${url.protocol === "wss:" ? "https:" : "http:"}//${url.host}${url.pathname}`,
+    url: upgradeProofUrl(url),
     accessToken: Redacted.value(issued.ticket),
   });
   url.searchParams.set("wsTicket", Redacted.value(issued.ticket));
