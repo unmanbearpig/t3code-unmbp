@@ -573,6 +573,7 @@ export const Auth = {
     expected: {
       readonly descriptorFetchesDelta?: number;
       readonly wsTicketFetchesDelta?: number;
+      readonly wsTicketFetchesGreaterThan?: number;
       readonly tokenExchangesDelta?: number;
       readonly tokenExchangesGreaterThan?: number;
       readonly hostHttpRequestsDelta?: number;
@@ -596,6 +597,11 @@ export const Auth = {
               (ctx.originWsTicketBaselines.get(`${ref.environmentId}::${expected.origin}`) ?? 0)
             : current.wsTicketFetches - baseline.wsTicketFetches;
         expect(actual).toBe(expected.wsTicketFetchesDelta);
+      }
+      if (expected.wsTicketFetchesGreaterThan !== undefined) {
+        expect(current.wsTicketFetches - baseline.wsTicketFetches).toBeGreaterThan(
+          expected.wsTicketFetchesGreaterThan,
+        );
       }
       if (expected.tokenExchangesGreaterThan !== undefined) {
         expect(current.tokenExchanges - baseline.tokenExchanges).toBeGreaterThan(

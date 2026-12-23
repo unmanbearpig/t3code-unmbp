@@ -1041,6 +1041,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const mediaOnRpc = yield* Effect.flip(upgrade(Redacted.value(media.ticket), "rpc"));
         expect(mediaOnRpc._tag).toBe("ServerAuthInvalidCredentialError");
 
+        // A client that can set headers signs the upgrade with its access token and needs no ticket.
+        const direct = (dpop?: string) =>
+          serverAuth.authenticateWebSocketUpgrade(
+            {
+              method: "GET",
+              url: "/ws?orchestrationProtocol=2",
+              cookies: {},
+              headers: {
+                host,
+                authorization: `DPoP ${exchanged.access_token}`,
+                ...(dpop === undefined ? {} : { dpop }),
+              },
+            } as never,
+            "rpc",
+          );
+        const proof = { method: "GET", url: socketUrl, token: exchanged.access_token, iat };
+        expect((yield* direct(key.sign(proof))).sessionId).toBe(session.sessionId);
+        for (const refused of [undefined, other.sign(proof)]) {
+          expect((yield* Effect.flip(direct(refused)))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+        }
+
         // Clients that predate ticket binding still connect with the unbound ticket they mint.
         const legacy = yield* serverAuth.issueWebSocketTicket(session);
         expect((yield* upgrade(Redacted.value(legacy.ticket), "rpc")).sessionId).toBe(

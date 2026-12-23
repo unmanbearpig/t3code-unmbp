@@ -531,8 +531,14 @@ export function createSteadyShellAtoms<E>(input: {
   );
   // Outlives the atom's rebuilds, and its unmount while no list is on screen.
   let state = EMPTY_STEADY_SHELLS_STATE;
+  // Hosts that failed and have not connected since. A resume resets the supervisor's attempts,
+  // so without this each one would wait again for a machine that was already down.
+  const failed = new Set<EnvironmentId>();
+  let down: ReadonlySet<EnvironmentId> = NO_ENVIRONMENTS;
   const stateAtom = Atom.make((get) => {
     const inputs: Array<SteadyShellInput> = [];
+    const foreground = input.foregroundAtom === undefined ? 0 : get(input.foregroundAtom);
+    if (foreground !== state.foreground) down = new Set(failed);
     for (const environmentId of enabledEnvironmentIds(get(input.catalogValueAtom))) {
       const snapshot = get(input.snapshotAtom(environmentId));
       const shell = get(input.shellStateAtom(environmentId));
@@ -540,22 +546,27 @@ export function createSteadyShellAtoms<E>(input: {
         get(input.connectionStateAtom(environmentId)),
         () => AVAILABLE_CONNECTION_STATE,
       );
-      const alwaysOn = get(alwaysOnAtom(environmentId)) !== false;
+      if (connection.phase === "connected") failed.delete(environmentId);
+      else if (connection.phase === "backoff") failed.add(environmentId);
+      const expected =
+        get(alwaysOnAtom(environmentId)) !== false &&
+        !(down.has(environmentId) && failed.has(environmentId));
       inputs.push({
         environmentId,
         snapshot,
         serverSequence: snapshot?.snapshotSequence ?? null,
         status: shell.status,
         generation: shell.generation,
-        // A machine that is often offline (`alwaysOn: false`) is not waited for until it connects.
-        active: activeConnection(connection, alwaysOn),
-        retryAt: alwaysOn ? retryingAt(connection) : null,
+        // A machine that is often offline (`alwaysOn: false`), or was down before this resume, is
+        // not waited for until it connects.
+        active: activeConnection(connection, expected),
+        retryAt: expected ? retryingAt(connection) : null,
         rowActions: get(input.rowActionsAtom(environmentId)),
         confirmedResumes: connection.confirmedResumes ?? 0,
       });
     }
     state = stepSteadyShells(state, inputs, now(), {
-      foreground: input.foregroundAtom === undefined ? 0 : get(input.foregroundAtom),
+      foreground,
       requests: get(latestRequestsAtom),
       onScreen: input.onScreenAtom === undefined ? true : get(input.onScreenAtom),
     });
@@ -600,6 +611,11 @@ export function createSteadyShellAtoms<E>(input: {
         get(input.connectionStateAtom(environmentId)),
         () => AVAILABLE_CONNECTION_STATE,
       ),
+    ),
+  );
+  const anyConnectedAtom = Atom.make((get) =>
+    enabledEnvironmentIds(get(input.catalogValueAtom)).some(
+      (environmentId) => get(connectionAtom(environmentId)).phase === "connected",
     ),
   );
   const checkingInAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -672,9 +688,10 @@ export function createSteadyShellAtoms<E>(input: {
     (get, environmentId) => {
       if (!get(checkingInAtom(environmentId)) || !staleRows(get, environmentId)) return false;
       // Keep a sleeping machine's cached rows dim without holding the whole list's sync status.
+      // A host that is off can take 10 s to fail, so one that connected ends the wait for others.
       return activeConnection(
         get(connectionAtom(environmentId)),
-        get(alwaysOnAtom(environmentId)) !== false,
+        get(alwaysOnAtom(environmentId)) !== false && !get(anyConnectedAtom),
       );
     },
   );
@@ -704,7 +721,8 @@ export function createSteadyShellAtoms<E>(input: {
     staleRowEnvironmentIdsAtom,
     /**
      * The same, limited to hosts that are checking in rather than retrying, so a host that stays
-     * down falls back to the reconnect statuses. The header reads this.
+     * down falls back to the reconnect statuses. Once any host is connected, only connected hosts
+     * count. The header reads this.
      */
     syncingEnvironmentIdsAtom,
     /**

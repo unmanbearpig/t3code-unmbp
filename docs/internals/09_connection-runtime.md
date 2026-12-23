@@ -40,6 +40,11 @@ sockets whose access token nears expiry renew in place on the same session so op
 not interrupted. Session listings retain unrevoked connected sessions after credential expiry so
 active connections stay manageable without extending the credential's lifetime.
 
+Clients whose sockets take headers reopen a connected HTTPS host with the socket alone, because each
+earlier request costs round trips on a phone. That attempt reports only that the socket failed, so any
+failure sends the next one through the descriptor and ticket requests, which renew and diagnose
+credentials.
+
 ## Transport health and data freshness are separate
 
 - An open socket does not mean the environment is usable. The RPC session waits for initial server
@@ -66,6 +71,9 @@ active connections stay manageable without extending the credential's lifetime.
   `alwaysOn: false` machine that is connecting or retrying, as long as another machine is
   connected or can connect. Treat an absent value as always on. Blocked connections (sign-in,
   version), a device that is offline itself, and environments the user opened stay as they are.
+- `alwaysOn` needs days of history, and a sleeping laptop can still read `true`. So the thread list also
+  stops waiting for a host that was down before the app resumed, and the sync status waits only for
+  connected hosts once one is connected.
 
 ## Subscriptions, caching, and mutations
 

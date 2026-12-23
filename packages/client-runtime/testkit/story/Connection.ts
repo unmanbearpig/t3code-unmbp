@@ -707,6 +707,15 @@ export const Connection = {
     });
   },
 
+  /** The scheme the latest socket sent in its `authorization` header; null for a ticket. */
+  expectSocketAuthorization(box: HostRef, scheme: "Bearer" | "DPoP" | null): StoryStep {
+    return expectStep(`${box.environmentId} socket authorization`, (state) => {
+      const headers = state.host(box).sockets.at(-1)?.headers;
+      expect(headers?.authorization?.split(" ")[0] ?? null).toBe(scheme);
+      expect(headers?.dpop !== undefined).toBe(scheme === "DPoP");
+    });
+  },
+
   sendPendingRpc(box: HostRef): StoryStep {
     return doStep(`send unanswered RPC on ${box.environmentId}`, (state) =>
       state.registry().run(

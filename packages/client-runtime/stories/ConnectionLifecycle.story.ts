@@ -154,6 +154,45 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
   );
 
   it.effect(
+    "resumes a connected DPoP host over HTTPS without HTTP requests, and requests a ticket again after a failure",
+    () => {
+      const direct = Story.Host.define("env-resume", {
+        label: "Resume Box",
+        httpBaseUrl: "https://resume.example.test",
+        dpopEnabled: true,
+      });
+      return Story.make({
+        name: "dpop-direct-resume",
+        connection: { directWebSocketHeaders: true },
+        hosts: [direct],
+      })(
+        Story.Client.pair(direct),
+        Story.Client.awaitConnected(direct, { minGeneration: 1 }),
+        Connection.expectSocketAuthorization(direct, null),
+        Auth.rememberCounts(direct),
+
+        Story.Host.dropSockets(direct, { code: 1012 }),
+        Story.advance("5 seconds"),
+        Story.Client.awaitConnected(direct, { minGeneration: 2 }),
+        Auth.expectCounts(direct, { descriptorFetchesDelta: 0, wsTicketFetchesDelta: 0 }),
+        Connection.expectSocketAuthorization(direct, "DPoP"),
+
+        // A refused upgrade only says that the socket failed, so the next attempt asks over HTTP.
+        Connection.setEndpoint(direct, { failSocketOpen: true }),
+        Story.Host.dropSockets(direct, { code: 1012 }),
+        Story.advance("5 seconds"),
+        Connection.expectTransport(direct, { minSocketCount: 3 }),
+        Connection.setEndpoint(direct, { failSocketOpen: false }),
+        Story.Client.retryNow(direct),
+        Story.advance("1 second"),
+        Story.Client.awaitConnected(direct, { minGeneration: 3 }),
+        Auth.expectCounts(direct, { wsTicketFetchesGreaterThan: 0 }),
+        Connection.expectSocketAuthorization(direct, null),
+      );
+    },
+  );
+
+  it.effect(
     "probes on foreground wakeups, reconnects on failed probe, and seamlessly swaps on slow mobile resume",
     () => {
       const box = Story.Host.define("env-wakeups", {
