@@ -1,15 +1,5 @@
 import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
-import {
-  type KeybindingRule,
-  type KeybindingShortcut,
-  type KeybindingWhenNode,
-  type ResolvedKeybindingRule,
-  type ResolvedKeybindingsConfig,
-  MAX_KEYBINDINGS_COUNT,
-  MAX_WHEN_EXPRESSION_DEPTH,
-  MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-  THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts/keybindings";
+import { type KeybindingRule, type KeybindingShortcut, type KeybindingWhenNode, type ResolvedKeybindingRule, type ResolvedKeybindingsConfig, MAX_KEYBINDINGS_COUNT, MAX_WHEN_EXPRESSION_DEPTH, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS, THREAD_JUMP_KEYBINDING_COMMANDS, type AppKeybindingShortcut } from "@t3tools/contracts/keybindings";
 
 export {
   createKeybindingShortcutMatcher,
@@ -135,7 +125,11 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   },
   { key: "mod+n", command: "chat.new", when: "!terminalFocus" },
   { key: "mod+shift+o", command: "chat.new", when: "!terminalFocus" },
-  { key: "mod+shift+n", command: "chat.newLocal", when: "!terminalFocus" },
+  {
+    key: "ctrl+shift+n",
+    command: "terminal.openExternal",
+    when: "!terminalFocus && externalTerminalAvailable",
+  },
   { key: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
   { key: "mod+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
   { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
@@ -163,6 +157,23 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+shift+]", command: "thread.next" },
   { key: "cmd+shift+[", command: "terminal.previous", when: "terminalFocus && isMac" },
   { key: "cmd+shift+]", command: "terminal.next", when: "terminalFocus && isMac" },
+  { key: "leader+p", command: "thread.previous" },
+  { key: "leader+n", command: "thread.next" },
+  { key: "leader+b", command: "sidebar.toggle" },
+  { key: "leader+j", command: "terminal.toggle" },
+  { key: "leader+k", command: "commandPalette.toggle" },
+  { key: "leader+shift+n", command: "chat.new" },
+  { key: "leader+c", command: "chat.newLocal" },
+  { key: "leader+m", command: "modelPicker.toggle" },
+  ...THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
+    key: `leader+${index + 1}`,
+    command,
+  })),
+  ...MODEL_PICKER_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
+    key: `leader+${index + 1}`,
+    command,
+    when: "modelPickerOpen",
+  })),
   { key: "ctrl+tab", command: "thread.next", when: "isDesktop" },
   { key: "ctrl+shift+tab", command: "thread.previous", when: "isDesktop" },
   { key: "mod+shift+c", command: "thread.copyReference", when: "!terminalFocus" },
@@ -198,6 +209,7 @@ function normalizeKeyToken(token: string): string {
 }
 
 export function parseKeybindingShortcut(value: string): KeybindingShortcut | null {
+  if (!value.trim()) return null;
   const rawTokens = value
     .toLowerCase()
     .split("+")
@@ -245,6 +257,8 @@ export function parseKeybindingShortcut(value: string): KeybindingShortcut | nul
       case "mod":
         modKey = true;
         break;
+      case "leader":
+        return null;
       default: {
         if (key !== null || /\s/.test(token)) return null;
         key = normalizeKeyToken(token);
@@ -397,8 +411,36 @@ export function parseKeybindingWhenExpression(expression: string): KeybindingWhe
   return ast;
 }
 
+export function parseAppKeybindingShortcut(value: string): AppKeybindingShortcut | null {
+  const tokens = value
+    .toLowerCase()
+    .split("+")
+    .map((token) => token.trim());
+  const leaderCount = tokens.filter((token) => token === "leader").length;
+  if (leaderCount > 1) return null;
+  const stroke = parseKeybindingShortcut(tokens.filter((token) => token !== "leader").join("+"));
+  return stroke ? (leaderCount === 1 ? { leader: stroke } : stroke) : null;
+}
+
+export function shortcutStroke(shortcut: AppKeybindingShortcut): KeybindingShortcut {
+  return "leader" in shortcut ? shortcut.leader : shortcut;
+}
+
+export function keybindingShortcutInput(shortcut: AppKeybindingShortcut): string {
+  const stroke = shortcutStroke(shortcut);
+  const parts: string[] = [];
+  if ("leader" in shortcut) parts.push("leader");
+  if (stroke.modKey) parts.push("mod");
+  if (stroke.metaKey) parts.push("meta");
+  if (stroke.ctrlKey) parts.push("ctrl");
+  if (stroke.altKey) parts.push("alt");
+  if (stroke.shiftKey) parts.push("shift");
+  parts.push(stroke.key === " " ? "space" : stroke.key === "escape" ? "esc" : stroke.key);
+  return parts.join("+");
+}
+
 export function compileResolvedKeybindingRule(rule: KeybindingRule): ResolvedKeybindingRule | null {
-  const shortcut = parseKeybindingShortcut(rule.key);
+  const shortcut = parseAppKeybindingShortcut(rule.key);
   if (!shortcut) return null;
 
   if (rule.when !== undefined) {
@@ -441,8 +483,9 @@ export const KEYBINDINGS_DEFAULTS_DIGEST = canonicalJsonDigest({
 export function resolveShortcutForComposerModifier(
   binding: ResolvedKeybindingRule,
   composerRequiresModifier: boolean,
-): KeybindingShortcut {
+): AppKeybindingShortcut {
   const { shortcut } = binding;
+  if ("leader" in shortcut) return shortcut;
   // Resolve persisted Mod+Enter against send preference without rewriting saved shortcuts.
   if (
     composerRequiresModifier &&
@@ -487,18 +530,25 @@ function sameWhenAst(
   }
 }
 
+function sameStroke(left: KeybindingShortcut, right: KeybindingShortcut): boolean {
+  return (
+    left.key === right.key &&
+    left.metaKey === right.metaKey &&
+    left.ctrlKey === right.ctrlKey &&
+    left.shiftKey === right.shiftKey &&
+    left.altKey === right.altKey &&
+    left.modKey === right.modKey
+  );
+}
+
 function sameResolvedKeybindingRule(
   left: ResolvedKeybindingRule,
   right: ResolvedKeybindingRule,
 ): boolean {
   return (
     left.command === right.command &&
-    left.shortcut.key === right.shortcut.key &&
-    left.shortcut.metaKey === right.shortcut.metaKey &&
-    left.shortcut.ctrlKey === right.shortcut.ctrlKey &&
-    left.shortcut.shiftKey === right.shortcut.shiftKey &&
-    left.shortcut.altKey === right.shortcut.altKey &&
-    left.shortcut.modKey === right.shortcut.modKey &&
+    "leader" in left.shortcut === "leader" in right.shortcut &&
+    sameStroke(shortcutStroke(left.shortcut), shortcutStroke(right.shortcut)) &&
     sameWhenAst(left.whenAst, right.whenAst)
   );
 }
@@ -530,10 +580,12 @@ function groupByCommand(
 }
 
 // Group by modifiers only: resolveEventKeys can match one event to distinct key strings (e.g. "ü"/"[", "!"/"1").
-function shortcutModifierKey(shortcut: KeybindingShortcut, isMac: boolean): string {
-  const meta = shortcut.metaKey || (isMac && shortcut.modKey);
-  const ctrl = shortcut.ctrlKey || (!isMac && shortcut.modKey);
-  return `${meta ? 1 : 0}|${ctrl ? 1 : 0}|${shortcut.shiftKey ? 1 : 0}|${shortcut.altKey ? 1 : 0}`;
+function shortcutModifierKey(shortcut: AppKeybindingShortcut, isMac: boolean): string {
+  const stroke = shortcutStroke(shortcut);
+  const meta = stroke.metaKey || (isMac && stroke.modKey);
+  const ctrl = stroke.ctrlKey || (!isMac && stroke.modKey);
+  const leader = "leader" in shortcut ? "leader|" : "";
+  return `${leader}${meta ? 1 : 0}|${ctrl ? 1 : 0}|${stroke.shiftKey ? 1 : 0}|${stroke.altKey ? 1 : 0}`;
 }
 
 function groupByShortcutModifiers(
@@ -577,16 +629,54 @@ const DEFAULT_KEYBINDINGS_BY_COMMAND: ReadonlyMap<
 > = groupByCommand(DEFAULT_RESOLVED_KEYBINDINGS);
 
 export function mergeWithDefaultKeybindings(
-  custom: ResolvedKeybindingsConfig,
+  customInput: ResolvedKeybindingsConfig,
+  options?: { readonly leaderBindingsSupported?: boolean },
 ): ResolvedKeybindingsConfig {
+  // Older servers still return the physical project-thread default because
+  // they cannot persist its replacement. Apply that move in the client too.
+  const projectThreadDefault = DEFAULT_RESOLVED_KEYBINDINGS.find(
+    (rule) => rule.command === "chat.newLocal",
+  );
+  const custom =
+    options?.leaderBindingsSupported === false &&
+    projectThreadDefault &&
+    !customInput.some((rule) => keybindingShortcutInput(rule.shortcut) === "leader+c")
+      ? customInput.map((rule) =>
+          rule.command === "chat.newLocal" &&
+          keybindingShortcutInput(rule.shortcut) === "mod+shift+n" &&
+          sameWhenAst(rule.whenAst, {
+            type: "not",
+            node: { type: "identifier", name: "terminalFocus" },
+          })
+            ? projectThreadDefault
+            : rule,
+        )
+      : customInput;
   if (custom.length === 0) {
     return [...DEFAULT_RESOLVED_KEYBINDINGS];
   }
 
   const overriddenCommands = new Set(custom.map((binding) => binding.command));
-  const retainedDefaults = DEFAULT_RESOLVED_KEYBINDINGS.filter(
-    (binding) => !overriddenCommands.has(binding.command),
-  );
+  const retainedDefaults = DEFAULT_RESOLVED_KEYBINDINGS.filter((binding) => {
+    if (!overriddenCommands.has(binding.command)) return true;
+    // Older servers cannot persist leader rules. Offer them alongside an
+    // untouched physical default until that environment is upgraded.
+    if (options?.leaderBindingsSupported !== false || !("leader" in binding.shortcut)) return false;
+    if (custom.some((rule) => rule.command === binding.command && "leader" in rule.shortcut))
+      return false;
+    return DEFAULT_RESOLVED_KEYBINDINGS.some(
+      (defaultRule) =>
+        defaultRule.command === binding.command &&
+        !("leader" in defaultRule.shortcut) &&
+        custom.some(
+          (rule) =>
+            rule.command === defaultRule.command &&
+            keybindingShortcutInput(rule.shortcut) ===
+              keybindingShortcutInput(defaultRule.shortcut) &&
+            sameWhenAst(rule.whenAst, defaultRule.whenAst),
+        ),
+    );
+  });
   const merged = [...retainedDefaults, ...custom];
 
   if (merged.length <= MAX_KEYBINDINGS_COUNT) {

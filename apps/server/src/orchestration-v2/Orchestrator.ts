@@ -821,6 +821,10 @@ export function threadHasUnfinishedWork(records: {
   );
 }
 
+/** Who asked to settle: a manual settle files working threads, automatic
+    settlement skips them, and "when-idle" fulfills a filed thread. */
+type SettleMode = "manual" | "automatic" | "when-idle";
+
 function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
   switch (command.type) {
     case "thread.create":
@@ -833,6 +837,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.guest-message.submit":
     case "thread.guest-message.dismiss":
     case "thread.settle":
+    case "thread.settle-when-idle":
     case "thread.auto-settle":
     case "thread.unsettle":
     case "thread.snooze":
@@ -5477,8 +5482,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-    origin: "direct" | "side-chat" | "auto-settle" = "direct",
+    origin: "direct" | "side-chat" | "auto-settle" | "when-idle" = "direct",
   ) {
+    const settleMode: SettleMode =
+      origin === "auto-settle" ? "automatic" : origin === "when-idle" ? "when-idle" : "manual";
     const thread = yield* projectionStore.getThread(command.threadId).pipe(
       Effect.mapError(
         (cause) =>
@@ -5767,6 +5774,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           queuedRuns.map((run) => run.userMessageId),
         )
         .pipe(mapDispatchError(command));
+      // Queued notification and delegated-completion runs only wake the agent.
+      // They are not user messages and are hidden from the queue UI, so a
+      // manual or automatic settle cancels them below. Fulfilling a filed
+      // thread waits for them instead.
       const automaticMessageIds = new Set(
         [...queuedMessages.values()]
           .filter(
@@ -5785,8 +5796,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const runningRunExists = projection.runs.some((run) =>
         ["preparing", "starting", "running", "waiting"].includes(run.status),
       );
-      const queuedMessageExists = projection.runs.some(
-        (run) => run.status === "queued" && !automaticQueuedRuns.includes(run),
+      const runActive = projection.runs.some(
+        (run) =>
+          ["preparing", "queued", "starting", "running", "waiting"].includes(run.status) &&
+          (settleMode === "when-idle" || !automaticQueuedRuns.includes(run)),
       );
       const pendingRequests = projection.runtimeRequests.filter(
         (request) => request.status === "pending",
@@ -5794,10 +5807,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const blockingRequestExists = pendingRequests.some(
         (request) => request.kind !== "user_input" || request.responseCapability.type !== "message",
       );
-      // Settling detaches the provider session, which ends the work running inside it. Hold for
-      // the work auto-settle waits on. Delegated tasks run in their own thread and survive.
-      const awaitedSessionWorkExists =
-        !runningRunExists &&
+      // Work that finishes on its own files the thread instead of settling it:
+      // a live run, or background work that wakes the agent. A dev server the
+      // agent left running does not count, the same as for completion alerts.
+      // Delegated tasks run in their own thread and survive settling.
+      const working =
+        runActive ||
         backgroundWorkHoldsCompletion(
           derivePendingBackgroundWork({
             latestRun: latestStartedRun,
@@ -5809,16 +5824,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             runs: projection.runs,
           }),
         );
-      const blocker = blockingRequestExists
-        ? "is waiting on an approval or question. Answer it before settling."
-        : runningRunExists
-          ? "is still running. Stop it before settling."
-          : queuedMessageExists
-            ? "has a queued message. Send it or remove it from the queue before settling."
-            : awaitedSessionWorkExists
-              ? "is still running background agents or commands, and settling would end them. Wait for them to finish, or press Stop, then settle."
-              : null;
-      if (blocker !== null) {
+      const rejected =
+        settleMode === "when-idle"
+          ? thread.settleWhenIdleAt == null || working || pendingRequests.length > 0
+          : blockingRequestExists ||
+            (working && (settleMode === "automatic" || pendingRequests.length > 0));
+      const blocker =
+        blockingRequestExists || pendingRequests.length > 0
+          ? "is waiting on an approval or question. Answer it before settling."
+          : runningRunExists
+            ? "is still running. Stop it before settling."
+            : runActive
+              ? "has a queued message. Send it or remove it from the queue before settling."
+              : settleMode === "when-idle" && thread.settleWhenIdleAt == null
+                ? "has no pending request to settle when idle."
+                : "is still running background agents or commands, and settling would end them. Wait for them to finish, or press Stop, then settle.";
+      if (rejected) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -5837,6 +5858,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
+      if (working) {
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.settle-when-idle-set",
+          threadId: thread.id,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...thread,
+            settleWhenIdleAt: thread.settleWhenIdleAt ?? now,
+            pinnedAt: null,
+            pinOrderKey: null,
+            activeOrderKey: null,
+            snoozedAt: null,
+            snoozedUntil: null,
+            updatedAt: now,
+          },
+        });
+        return;
+      }
+
+      // Message-capable async questions do not keep provider callbacks alive.
+      // Resolve them in the settle transaction so a settled thread never has
+      // an actionable question attached to it.
       for (const request of pendingRequests) {
         yield* dispatchRuntimeRequestRespond(
           {
@@ -6225,6 +6273,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             archivedAt: now,
+            settleWhenIdleAt: null,
             titleRegeneration: null,
             guestShare: null,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
@@ -6239,11 +6288,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             settledOverride: "settled",
-            settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
             // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
             limitRecovery: thread.limitRecovery
               ? { ...thread.limitRecovery, autoResume: false, snooze: false }
               : thread.limitRecovery,
+            // A filed thread keeps its place on the shelf when it finally settles.
+            settledAt: alreadySettled
+              ? thread.settledAt
+              : (command.settledAt ?? thread.settleWhenIdleAt ?? now),
+            settleWhenIdleAt: null,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
             // A settled group origin keeps anchoring its group by its reopen time, unless a later
             // drag placed it instead: then the reopen time would lift the group above that drop.
@@ -6266,6 +6319,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             settledOverride: "active",
             settledAt: null,
+            settleWhenIdleAt: null,
             unsettledAt: alreadyPinnedActive
               ? (thread.unsettledAt ?? null)
               : restoredUnsettledAt === undefined
@@ -6279,6 +6333,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             snoozedUntil,
+            settleWhenIdleAt: null,
             limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
             snoozedAt: now,
             updatedAt: now,
@@ -6315,6 +6370,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               thread.settledOverride === "settled" ? "active" : thread.settledOverride,
             settledAt: thread.settledOverride === "settled" ? null : thread.settledAt,
             ...(thread.settledOverride === "settled" ? { unsettledAt: now } : {}),
+            settleWhenIdleAt: null,
             snoozedUntil: null,
             snoozedAt: null,
             lastSnoozeWakeAt: thread.snoozedUntil == null ? thread.lastSnoozeWakeAt : now,
@@ -6343,6 +6399,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             activeOrderKey: command.orderKey,
             activeOrderAt: now,
+            settleWhenIdleAt: null,
             updatedAt: thread.updatedAt,
           };
         }
@@ -9056,11 +9113,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )
     )?.delegatedTaskId;
 
-    if (projection.thread.settledOverride !== null) {
+    if (
+      projection.thread.settledOverride !== null ||
+      (projection.thread.settleWhenIdleAt != null && command.createdBy !== "agent")
+    ) {
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
         settledOverride: null,
+        settleWhenIdleAt: command.createdBy === "agent" ? projection.thread.settleWhenIdleAt : null,
         settledAt: null,
         unsettledAt:
           projection.thread.settledOverride === "active"
@@ -19112,6 +19173,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.visit":
         yield* dispatchThreadVisit(command, events);
         break;
+      case "thread.settle-when-idle": {
+        yield* dispatchThreadMutation(
+          { type: "thread.settle", commandId: command.commandId, threadId: command.threadId },
+          events,
+          effects,
+          "when-idle",
+        );
+        break;
+      }
       case "thread.auto-settle": {
         // Recheck live state; changes and explicit overrides take precedence over the sweep snapshot.
         const thread = yield* projectionStore
@@ -19122,6 +19192,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
         if (
+          thread.settleWhenIdleAt != null ||
           thread.settledOverride === "settled" ||
           (thread.settledOverride === "active" &&
             (command.settledAt === undefined ||

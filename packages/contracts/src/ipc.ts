@@ -1,3 +1,8 @@
+import type {
+  DesktopTerminalLaunchInput,
+  DesktopTerminalLaunchResult,
+  DesktopTerminalTarget,
+} from "./externalTerminal.ts";
 import * as Schema from "effect/Schema";
 import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
@@ -14,8 +19,26 @@ import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
+import { KeybindingShortcut, ResolvedKeybindingsConfig } from "./keybindings.ts";
+
+export const DesktopLeaderConfig = Schema.Struct({
+  context: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
+  trigger: Schema.NullOr(KeybindingShortcut),
+  bindings: ResolvedKeybindingsConfig,
+});
+export type DesktopLeaderConfig = typeof DesktopLeaderConfig.Type;
+export const DesktopLeaderInput = Schema.Struct({
+  type: Schema.Literals(["prefix", "stroke", "cancel"]),
+  key: Schema.String,
+  code: Schema.String,
+  ctrlKey: Schema.Boolean,
+  metaKey: Schema.Boolean,
+  shiftKey: Schema.Boolean,
+  altKey: Schema.Boolean,
+});
+export type DesktopLeaderInput = typeof DesktopLeaderInput.Type;
 import type { EditorId } from "./editor.ts";
-import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
+import { type PreviewForwardedShortcut } from "./keybindings.ts";
 
 import type {
   DesktopAppActivationRequest,
@@ -1280,6 +1303,8 @@ export interface DesktopBridge {
    * `threadPopoutName`. Does nothing when another window has the keyboard by then.
    */
   pasteAsText: (threadPopoutName?: string) => Promise<void>;
+  isLocalTerminalEnvironment?: (target: DesktopTerminalTarget) => Promise<boolean>;
+  openInTerminal?: (input: DesktopTerminalLaunchInput) => Promise<DesktopTerminalLaunchResult>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => () => void;
   onQuitShortcut: (listener: (event: QuitShortcutHintEvent) => void) => () => void;
@@ -1405,6 +1430,8 @@ export const DesktopPreviewPickElementInputSchema = Schema.Struct({
 
 export interface DesktopPreviewBridge {
   setForwardedShortcuts: (shortcuts: ReadonlyArray<PreviewForwardedShortcut>) => Promise<void>;
+  configureLeader?: (config: DesktopLeaderConfig) => Promise<void>;
+  onLeaderInput?: (listener: (input: DesktopLeaderInput) => void) => () => void;
   createTab: (tabId: string, defaults?: DesktopPreviewTabDefaults) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
   registerWebview: (tabId: string, webContentsId: number) => Promise<void>;

@@ -1,3 +1,4 @@
+import { appAtomRegistry } from "../../state/atom-registry";
 import { createListedThreadGroupsCache } from "@t3tools/client-runtime/state/thread-groups";
 import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -14,6 +15,9 @@ import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
 } from "../settings/appearance/AppearancePreferencesProvider";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { findNextActionableThread } from "@t3tools/client-runtime/state/thread-inbox";
+import { isFiledAsSettled } from "@t3tools/client-runtime/state/thread-settled";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -29,7 +33,7 @@ import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
-import { use, useMemo, useRef, useState } from "react";
+import { use, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -43,6 +47,7 @@ import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
 import {
+  environmentThreadShells,
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
@@ -84,7 +89,8 @@ import {
   resolveHomeProjectFilterScope,
   sortHomeProjectScopes,
 } from "../home/homeThreadList";
-import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
+import { SwipeableScrollGateProvider } from "../home/thread-swipe-actions";
+import { useSwipeableScrollGate } from "../home/use-swipeable-scroll-gate";
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useFabScroll } from "../home/FabScrollContext";
@@ -495,6 +501,54 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onOpenThreadPullRequests(thread, pr);
     openSwipeableRef.current?.close();
   };
+  const selectedThreadKeyRef = useRef(props.selectedThreadKey);
+  const listItemsRef = useRef(listItems);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps asynchronous navigation completion handlers on the mounted sidebar selection
+  useLayoutEffect(() => {
+    selectedThreadKeyRef.current = props.selectedThreadKey;
+    listItemsRef.current = listItems;
+    return () => {
+      selectedThreadKeyRef.current = null;
+    };
+  }, [listItems, props.selectedThreadKey]);
+  const handleSettleThread = useCallback(
+    async (thread: EnvironmentThreadShell) => {
+      const threadKey = scopedThreadKey(thread.environmentId, thread.id);
+      const shouldAdvance = selectedThreadKeyRef.current === threadKey;
+      const orderedThreadRefs = listItemsRef.current.flatMap((item) =>
+        item.type === "list-thread"
+          ? [scopeThreadRef(item.item.thread.environmentId, item.item.thread.id)]
+          : [],
+      );
+      const settled = await settleThread(thread);
+      const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+      const readThread = (ref: typeof threadRef) =>
+        appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+      if (
+        settled &&
+        shouldAdvance &&
+        selectedThreadKeyRef.current === threadKey &&
+        isFiledAsSettled(readThread(threadRef))
+      ) {
+        const nextThread = findNextActionableThread({
+          threadRef,
+          orderedThreadRefs,
+          readThread,
+          now: new Date().toISOString(),
+        });
+        if (nextThread !== null) {
+          handleSelectThread(nextThread);
+        } else {
+          const project = projectByKey.get(
+            scopedProjectKey(thread.environmentId, thread.projectId),
+          );
+          if (project) onNewThreadInProject(project);
+        }
+      }
+      return settled;
+    },
+    [handleSelectThread, projectByKey, onNewThreadInProject, settleThread],
+  );
   const handleScrollBeginDrag = () => {
     openSwipeableRef.current?.close();
   };
@@ -508,6 +562,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listActive,
     handleSelectThread,
     props.onOpenPendingTask,
+    props.selectedThreadKey,
   );
   // Recycle equality needs project/search data for titles and favicons; keep reorder support on items and the snooze minute in rows to limit updates.
   const listExtraData = {
@@ -672,7 +727,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             canShareWithGuest={rowPermissions.canShareWithGuest}
             canMoveThreads={rowPermissions.canMoveThreads}
             settlementSupported={settlementEnvironmentIds.has(thread.environmentId)}
-            onSettleThread={settleThread}
+            onSettleThread={handleSettleThread}
             snoozeSupported={snoozeEnvironmentIds.has(thread.environmentId)}
             snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
             pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}

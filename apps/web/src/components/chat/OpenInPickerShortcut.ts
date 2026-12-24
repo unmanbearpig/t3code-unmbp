@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { buildRemoteOpenUrl, type EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { addAppShortcutListener } from "~/appShortcutEvents";
 import { useMessages, msg } from "gt-react";
 import { useEffect } from "react";
 
@@ -103,8 +104,7 @@ export function useOpenFavoriteEditorShortcut({
         if (result._tag === "Success") announce(m(msg`Opened in ${{ editor: label }}`));
       });
     };
-    view.addEventListener("keydown", handler);
-    return () => view.removeEventListener("keydown", handler);
+    return addAppShortcutListener(view, handler);
   }, [
     m,
     view,

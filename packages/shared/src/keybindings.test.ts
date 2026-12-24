@@ -15,6 +15,7 @@ import {
   matchesKeybindingShortcut,
   mergeWithDefaultKeybindings,
   resolveShortcutForComposerModifier,
+  shortcutStroke,
 } from "./keybindings.ts";
 
 describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
@@ -72,7 +73,9 @@ describe("extractKeybindingOverrides", () => {
       isMac: boolean,
       composerRequiresModifier: boolean,
     ) => {
-      const shortcut = resolveShortcutForComposerModifier(rule, composerRequiresModifier);
+      const shortcut = shortcutStroke(
+        resolveShortcutForComposerModifier(rule, composerRequiresModifier),
+      );
       return `${shortcut.metaKey || (isMac && shortcut.modKey)}|${shortcut.ctrlKey || (!isMac && shortcut.modKey)}|${shortcut.shiftKey}|${shortcut.altKey}`;
     };
     for (const isMac of [true, false]) {
@@ -161,15 +164,15 @@ describe("extractKeybindingOverrides", () => {
     const modShiftSteerIndex = roundTripped.findIndex(
       (rule) =>
         rule.command === "thread.steerQueuedMessage" &&
-        rule.shortcut.modKey &&
-        rule.shortcut.shiftKey,
+        shortcutStroke(rule.shortcut).modKey &&
+        shortcutStroke(rule.shortcut).shiftKey,
     );
     const ctrlEnterSteerIndex = roundTripped.findIndex(
       (rule) =>
         rule.command === "thread.steerQueuedMessage" &&
-        rule.shortcut.ctrlKey &&
-        !rule.shortcut.modKey &&
-        !rule.shortcut.shiftKey,
+        shortcutStroke(rule.shortcut).ctrlKey &&
+        !shortcutStroke(rule.shortcut).modKey &&
+        !shortcutStroke(rule.shortcut).shiftKey,
     );
     const sendAltIndex = roundTripped.findIndex(
       (rule) => rule.command === "composer.sendAlternate",
@@ -316,7 +319,9 @@ describe("extractKeybindingOverrides", () => {
     };
     expect(
       mergedNavigationBack
-        .filter((rule) => matchesKeybindingShortcut(germanBracketEvent, rule.shortcut, "MacIntel"))
+        .filter((rule) =>
+          matchesKeybindingShortcut(germanBracketEvent, shortcutStroke(rule.shortcut), "MacIntel"),
+        )
         .map((rule) => rule.command),
     ).toEqual(["script.build.run", "navigation.back"]);
 
@@ -342,7 +347,11 @@ describe("extractKeybindingOverrides", () => {
     expect(
       mergedUsageDay
         .filter((rule) =>
-          matchesKeybindingShortcut(shiftedDigitOneEvent, rule.shortcut, "MacIntel"),
+          matchesKeybindingShortcut(
+            shiftedDigitOneEvent,
+            shortcutStroke(rule.shortcut),
+            "MacIntel",
+          ),
         )
         .map((rule) => rule.command),
     ).toEqual(["sidebar.toggle", "usage.period.day"]);

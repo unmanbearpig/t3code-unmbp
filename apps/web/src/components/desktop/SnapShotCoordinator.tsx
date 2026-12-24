@@ -9,6 +9,7 @@ import type {
   DesktopPendingSnapShot,
   DesktopSnapShotEvent,
 } from "@t3tools/contracts/ipc";
+import { prefersReducedMotion } from "~/lib/animationPreference";
 import { getMessages, useMessages, msg } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -482,7 +483,7 @@ function Active({
             (target) =>
               target && resolveSnapShotAttachmentTarget(questionPinsRef.current, event.id, target),
           );
-          if (animateCaptures && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          if (animateCaptures && !prefersReducedMotion()) {
             void beginSnapShotAnimationWhenReady(
               event.id,
               target,

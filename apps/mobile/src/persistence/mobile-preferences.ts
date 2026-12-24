@@ -23,6 +23,7 @@ import {
   HostPressureDismissal,
   type HostPressureDismissals,
 } from "@t3tools/client-runtime/host-pressure-dismissals";
+import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -33,6 +34,8 @@ import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../l
 import * as MobileDatabase from "./mobile-database";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-storage";
+
+const isLeaderShortcut = Schema.is(LeaderShortcut);
 
 const PREFERENCES_KEY = "t3code.preferences";
 const PREFERENCES_FALLBACK_KEY = "t3code.preferences.fallback";
@@ -140,6 +143,7 @@ export interface Preferences {
   readonly pullRequestActivityVisibility?: PullRequestActivityVisibility;
   readonly pullRequestNewestFirst?: boolean;
   readonly pullRequestMergeMethod?: PullRequestMergeMethod;
+  readonly leaderShortcut?: string | null;
   readonly liveActivitiesEnabled?: boolean;
   /** Push only approvals, questions and failures; finished turns stay quiet. */
   readonly notificationsOnlyWhenNeeded?: boolean;
@@ -273,6 +277,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     pullRequestActivityVisibility?: PullRequestActivityVisibility;
     pullRequestNewestFirst?: boolean;
     pullRequestMergeMethod?: PullRequestMergeMethod;
+    leaderShortcut?: string | null;
     liveActivitiesEnabled?: boolean;
     notificationsOnlyWhenNeeded?: boolean;
     themeId?: MobileThemeId;
@@ -371,6 +376,13 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.pullRequestMergeMethod = parsed.pullRequestMergeMethod;
   }
 
+  if (
+    parsed.leaderShortcut === null ||
+    (typeof parsed.leaderShortcut === "string" &&
+      isLeaderShortcut(parseKeybindingShortcut(parsed.leaderShortcut)))
+  ) {
+    preferences.leaderShortcut = parsed.leaderShortcut;
+  }
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
     preferences.liveActivitiesEnabled = parsed.liveActivitiesEnabled;
   }

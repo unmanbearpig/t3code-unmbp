@@ -64,6 +64,7 @@ import {
   withoutEnvironmentThemes,
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
+import { ReconnectComparison, type SessionObservation } from "../connection/reconnectComparison.ts";
 import { recordServerClock } from "../clock.ts";
 import * as Persistence from "../platform/persistence.ts";
 
@@ -295,6 +296,8 @@ function withIdleOnlyClientPings(
 }
 
 export interface RpcSession {
+  readonly snapshotReuse?: boolean;
+  readonly comparison?: SessionObservation;
   readonly client: WsRpcProtocolClient;
   readonly initialConfig: Effect.Effect<ServerConfig, ConnectionAttemptError>;
   readonly subscribeServerConfig: (
@@ -453,6 +456,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   options: RpcSessionOptions = {},
 ) {
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
+  const comparison = yield* ReconnectComparison;
   const cacheStore = yield* Effect.serviceOption(Persistence.EnvironmentCacheStore);
   const keybindingsOverridesOnly =
     options.omitKeybindings !== true && options.keybindingsOverridesOnly === true;
@@ -518,7 +522,13 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
     const serverConfigInput = serverConfigInputFor(connection.target);
     const sessionWireSubscriptionInput = normalizedSubscriptionInput(serverConfigInput);
-    const cachedConfigFiber = Option.isSome(cacheStore)
+    // The reconnect comparison's baseline arm reconnects without reusing cached snapshots.
+    const snapshotReuse = comparison?.mode(connection.environmentId) !== "baseline";
+    const observation = comparison?.observe(
+      connection.environmentId,
+      new URL(connection.httpBaseUrl).origin,
+    );
+    const cachedConfigFiber = snapshotReuse && Option.isSome(cacheStore)
       ? yield* cacheStore.value.loadServerConfig(connection.environmentId).pipe(
           Effect.map((loaded) =>
             Option.filter(
@@ -576,6 +586,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const awaitingReply = yield* Latch.make();
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
       const socket = webSocketConstructor(url, options);
+      observation?.socket();
       socket.addEventListener("message", () => {
         inboundFrames += 1;
         awaitingReply.closeUnsafe();
@@ -728,6 +739,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     // An interrupt while the session is not closing came from the server; it ends the subscription.
     let closingSession = false;
     let configRequestedAtMs = yield* Clock.currentTimeMillis;
+    // Catalogs a snapshotUnchanged reply let this session reuse; reported to diagnostics.
+    let reusedCatalogCount = 0;
     const openResolvedServerConfigStream = (
       input: ServerConfigSubscriptionInput,
       baselineConfig?: ServerConfig,
@@ -761,6 +774,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                     return wireEvent;
                   }
                   const reconstructed = expandSnapshotUnchangedConfig(unchangedBaseline, wireEvent);
+                  reusedCatalogCount = reconstructed.providers.length;
                   wireProviders = reconstructed.providers;
                   wireSettings = reconstructed.settings;
                   return {
@@ -874,6 +888,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             : yield* Fiber.join(cachedConfigFiber);
         const baselineConfig = Option.getOrUndefined(cachedConfig);
         configRequestedAtMs = yield* Clock.currentTimeMillis;
+        observation?.catalogRequest(baselineConfig?.providers.length ?? 0);
         const initialInput: ServerConfigSubscriptionInput =
           baselineConfig === undefined
             ? serverConfigInput
@@ -945,6 +960,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 receivedAtMs: yield* Clock.currentTimeMillis,
               });
             }
+            if (isInitialConfig) observation?.config(event.config, reusedCatalogCount);
             yield* Deferred.succeed(initialConfigDeferred, event.config);
           }
         }),
@@ -1109,6 +1125,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     );
 
     return {
+      snapshotReuse,
+      ...(observation ? { comparison: observation } : {}),
       client: protocolClient,
       initialConfig,
       subscribeServerConfig,

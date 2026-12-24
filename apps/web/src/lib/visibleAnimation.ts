@@ -1,3 +1,4 @@
+import { prefersReducedMotion, subscribeAnimationPreference } from "./animationPreference";
 interface ObservedAnimation {
   element: HTMLElement | SVGElement;
   document: Document;
@@ -8,12 +9,14 @@ const animations = new Map<Element, ObservedAnimation>();
 const visibilityCounts = new Map<Document, number>();
 let observer: IntersectionObserver | null = null;
 let reducedMotion: MediaQueryList | null = null;
+let unsubscribePreference: (() => void) | null = null;
 
 function updateAnimation(animation: ObservedAnimation) {
   const running =
     animation.intersecting &&
     animation.document.visibilityState === "visible" &&
-    !reducedMotion?.matches;
+    !reducedMotion?.matches &&
+    !prefersReducedMotion();
   animation.element.style.setProperty("--visible-animation-state", running ? "running" : "paused");
   animation.element.style.setProperty(
     "--visible-animation-will-change",
@@ -42,6 +45,7 @@ export function observeVisibleAnimation(element: HTMLElement | SVGElement | null
   if (typeof IntersectionObserver === "undefined") return;
 
   if (observer === null) {
+    unsubscribePreference = subscribeAnimationPreference(updateAnimations);
     reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     reducedMotion.addEventListener("change", updateAnimations);
     observer = new IntersectionObserver((entries, source) => {
@@ -79,6 +83,8 @@ export function observeVisibleAnimation(element: HTMLElement | SVGElement | null
       observer = null;
       reducedMotion?.removeEventListener("change", updateAnimations);
       reducedMotion = null;
+      unsubscribePreference?.();
+      unsubscribePreference = null;
     }
   };
 }

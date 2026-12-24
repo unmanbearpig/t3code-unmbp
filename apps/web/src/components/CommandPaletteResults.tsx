@@ -335,7 +335,10 @@ const CommandPaletteResultRow = memo(function CommandPaletteResultRow(props: {
     ? shortcutLabelForCommand(
         props.keybindings,
         props.item.shortcutCommand,
-        props.item.shortcutContext && { context: props.item.shortcutContext },
+        { context: {
+          ...props.item.shortcutContext,
+          externalTerminalAvailable: props.item.shortcutCommand === "terminal.openExternal",
+        } },
       )
     : null;
 

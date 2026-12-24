@@ -1241,4 +1241,38 @@ describe("MuseAdapter", () => {
         assert.isFalse(yield* harness.session.hasPendingBackgroundWork!);
       }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
   );
+
+  it.effect("retains cache write time through read-only usage notifications", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeMuse();
+      const { harness, thread } = yield* openMuse(fake);
+      const { nativeId, turn } = yield* startTurn(thread, fake);
+      yield* fake.emit("session/contextUsage", { usedTokens: 100, windowTokens: 200_000 });
+      const usage = { inputTokens: 80, outputTokens: 20, cachedTokens: 0, reasoningTokens: 0 };
+      yield* fake.emit("session/tokenUsage", {
+        turnId: nativeId,
+        promptTokens: 80,
+        usage: { ...usage, cacheWriteTokens: 60 },
+      });
+      const write = yield* harness.awaitEventOf(
+        "provider_turn.updated",
+        (event) => event.providerTurn.tokenUsage?.lastCacheWriteAt !== undefined,
+      );
+      const writtenAt = write.providerTurn.tokenUsage?.lastCacheWriteAt;
+      yield* TestClock.adjust(1_000);
+      yield* fake.emit("session/tokenUsage", {
+        turnId: nativeId,
+        promptTokens: 80,
+        usage: { ...usage, cacheWriteTokens: 0, cacheReadTokens: 60 },
+      });
+      const read = yield* harness.awaitEventOf(
+        "provider_turn.updated",
+        (event) => event.providerTurn.tokenUsage?.cachedInputTokens === 60,
+      );
+      assert.strictEqual(read.providerTurn.tokenUsage?.lastCacheWriteAt, writtenAt);
+      assert.notStrictEqual(read.providerTurn.tokenUsage?.updatedAt, writtenAt);
+      yield* fake.emit("turn/completed", { turnId: nativeId, terminal: "completed" });
+      yield* turn.awaitTerminal();
+    }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
+  );
 });

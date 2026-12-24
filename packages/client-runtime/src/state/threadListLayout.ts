@@ -25,7 +25,11 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { formatCompactRelativeElapsed, relativeTimeElapsedMs } from "../relativeTime.ts";
-import { resolveThreadProviderStack, type EnvironmentThreadShell } from "./models.ts";
+import {
+  resolveThreadConnectionStatus,
+  resolveThreadProviderStack,
+  type EnvironmentThreadShell,
+} from "./models.ts";
 import { createInboxReturnTracker } from "./threadInbox.ts";
 import { canMarkThreadUnread } from "./threadSelection.ts";
 import { threadLimitRecoveryOwnsSnooze } from "./threadExecution.ts";
@@ -53,6 +57,7 @@ import {
   canSnooze,
   effectiveSnoozed,
   hasQueuedTurnStart,
+  isFiledAsSettled,
   pickSnoozePreset,
   QUEUED_TURN_START_GRACE_MS,
   resolveSnoozePresets,
@@ -446,6 +451,7 @@ export function getThreadListOrderedSection(input: {
     const snoozed = effectiveSnoozed(thread, { now: input.now });
     const settled =
       thread.settledOverride === "settled" &&
+      isFiledAsSettled(thread) &&
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) !== true;
     return (
       resolveThreadListSection({ snoozed, settled, pinned: thread.pinnedAt != null }) ===
@@ -1131,7 +1137,15 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   const sharedWakeGroups = new Set(
     headings.flatMap(({ heading }) => (heading.sharedWakeAt !== null ? [heading.group.id] : [])),
   );
-  const timeLabel = createThreadListTimeLabelResolver(resolve);
+  const elapsedTimeLabel = createThreadListTimeLabelResolver(resolve);
+  const timeLabel = (item: ThreadListItem, showSnoozeWakeLabel: boolean): string => {
+    if (!showSnoozeWakeLabel) {
+      if (item.variant === "slim" && resolveThreadConnectionStatus(item.thread) !== null)
+        return resolve(msg("Disconnected"));
+      if (item.thread.settleWhenIdleAt != null) return resolve(msg("Working"));
+    }
+    return elapsedTimeLabel(item, showSnoozeWakeLabel);
+  };
   const threadItems = input.items.map((item): ThreadListRowItem<P> => {
     const snoozeWakeLabelText =
       item.snoozed &&
@@ -1379,8 +1393,9 @@ export function buildThreadListItems(input: {
   const orderedPinned = adjacentGroupMembers(
     applyPendingThreadOrder(partition.pinnedThreads, "pinned", pending),
   );
+  // The working shelf's inbox order keeps manual reorders, so pending moves apply to it too.
   const orderedActive =
-    projectFolders !== null || workingShelfEnabled
+    projectFolders !== null
       ? partition.activeThreads
       : adjacentGroupMembers(
           applyPendingThreadOrder(partition.activeThreads, "active", pending),

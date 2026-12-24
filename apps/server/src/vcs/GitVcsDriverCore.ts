@@ -588,6 +588,19 @@ function partitionRemoteRefs(
   return { defaults, rest };
 }
 
+function exactRefNameMatcher(query: string): (ref: VcsRef) => boolean {
+  const normalizedQuery = query.toLowerCase();
+  return (ref) => {
+    const name = ref.name.toLowerCase();
+    return (
+      name === normalizedQuery ||
+      (ref.isRemote === true &&
+        ref.remoteName !== undefined &&
+        name === `${ref.remoteName.toLowerCase()}/${normalizedQuery}`)
+    );
+  };
+}
+
 // Pages the concatenated segments after the optional query filter, counting every match but
 // collecting only the requested window.
 function pageRefSegments(input: {
@@ -605,18 +618,24 @@ function pageRefSegments(input: {
   const matches = input.query ? refSearchMatcher(input.query) : null;
   const refs: Array<VcsRef> = [];
   let totalCount = 0;
-  for (const segment of input.segments) {
-    if (matches === null) {
+  if (matches === null) {
+    for (const segment of input.segments) {
       if (totalCount + segment.length > cursor && totalCount < end) {
         refs.push(...segment.slice(Math.max(cursor - totalCount, 0), end - totalCount));
       }
       totalCount += segment.length;
-      continue;
     }
-    for (const ref of segment) {
-      if (!matches(ref.name)) continue;
-      if (totalCount >= cursor && totalCount < end) refs.push(ref);
-      totalCount += 1;
+  } else {
+    // Exact names must stay visible even when substring matches fill the first page.
+    const exact = exactRefNameMatcher(input.query ?? "");
+    for (const exactPass of [true, false]) {
+      for (const segment of input.segments) {
+        for (const ref of segment) {
+          if (!matches(ref.name) || exact(ref) !== exactPass) continue;
+          if (totalCount >= cursor && totalCount < end) refs.push(ref);
+          totalCount += 1;
+        }
+      }
     }
   }
   const nextCursor = cursor + refs.length < totalCount ? cursor + refs.length : null;
@@ -3649,7 +3668,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       {
         allowNonZeroExit: true,
       },
-    ).pipe(Effect.map((result) => result.exitCode === 0));
+    ).pipe(
+      Effect.flatMap((result) =>
+        result.exitCode === 0 || result.exitCode === 1
+          ? Effect.succeed(result.exitCode === 0)
+          : Effect.fail(
+              new GitCommandError({
+                operation: "GitVcsDriver.remoteBranchExists",
+                command: "git show-ref",
+                cwd: input.cwd,
+                detail: "Failed to read the remote branch reference.",
+                cause: result,
+              }),
+            ),
+      ),
+    );
 
   const remoteExists: GitVcsDriver.GitVcsDriver["Service"]["remoteExists"] = (input) =>
     executeGit(

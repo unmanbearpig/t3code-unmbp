@@ -1,3 +1,9 @@
+import { scopedThreadKey } from "../../lib/scopedEntities";
+const THREAD_NAVIGATION_COMMANDS = [
+  ...THREAD_JUMP_KEYBINDING_COMMANDS,
+  "thread.previous",
+  "thread.next",
+] as const;
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   createThreadJumpHints,
@@ -49,15 +55,34 @@ export function useThreadJumpShortcuts(
   listVisible: boolean,
   onSelectThread: (thread: EnvironmentThreadShell) => void,
   onSelectPendingTask: (pendingTask: PendingNewTask) => void,
+  currentThreadKey: string | null = null,
 ): ReadonlyMap<string, string> | null {
   const jumpToThread = (command: HardwareKeyboardCommand) => {
+    if (command === "thread.next" || command === "thread.previous") {
+      const threads = items.flatMap((item) =>
+        item.type === "list-thread" ? [item.item.thread] : [],
+      );
+      const currentIndex = threads.findIndex(
+        (thread) => scopedThreadKey(thread.environmentId, thread.id) === currentThreadKey,
+      );
+      const thread =
+        threads[
+          currentIndex < 0
+            ? command === "thread.next"
+              ? 0
+              : threads.length - 1
+            : currentIndex + (command === "thread.next" ? 1 : -1)
+        ];
+      if (thread !== undefined) onSelectThread(thread);
+      return true;
+    }
     const target = threadJumpTarget(items, command);
     if (!target) return false;
     if (target.type === "list-thread") onSelectThread(target.item.thread);
     else onSelectPendingTask(target.pendingTask);
     return true;
   };
-  useHardwareKeyboardCommand(THREAD_JUMP_KEYBINDING_COMMANDS, jumpToThread);
+  useHardwareKeyboardCommand(THREAD_NAVIGATION_COMMANDS, jumpToThread);
   const hintsVisible = useSyncExternalStore(
     threadJumpHints.subscribe,
     threadJumpHints.getSnapshot,

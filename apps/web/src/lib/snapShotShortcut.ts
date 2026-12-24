@@ -1,5 +1,5 @@
 import { canWhenClauseMatch } from "@t3tools/client-runtime/keybinding-when";
-import type { KeybindingShortcut, KeybindingWhenNode } from "@t3tools/contracts/keybindings";
+import type { KeybindingShortcut, KeybindingWhenNode, AppKeybindingShortcut } from "@t3tools/contracts/keybindings";
 import {
   isModifierPairShortcut,
   snapShotModifierPairLabel,
@@ -123,7 +123,7 @@ export function snapShotKeybindingConflict<Command extends string>(
   shortcut: SnapShotShortcut,
   keybindings: ReadonlyArray<{
     readonly command: Command;
-    readonly shortcut: KeybindingShortcut;
+    readonly shortcut: AppKeybindingShortcut;
     readonly whenAst?: KeybindingWhenNode | undefined;
   }>,
   platform = navigator.platform,

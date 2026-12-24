@@ -5,6 +5,9 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -106,3 +109,19 @@ export const idleThreadProjection = (
     updatedAt: shell.updatedAt,
   };
 };
+
+/** Defaults for MCP tests that do not exercise workspace preparation or branch discovery. */
+export const scheduledTaskDependenciesLayer = Layer.mergeAll(
+  Layer.mock(GitVcsDriver.GitVcsDriver)({
+    execute: () =>
+      Effect.succeed({
+        exitCode: ChildProcessSpawner.ExitCode(0),
+        stdout: ".git",
+        stderr: "",
+        stdoutTruncated: false,
+        stderrTruncated: false,
+      }),
+    listLocalBranchNames: () => Effect.succeed(["main"]),
+  }),
+  Layer.mock(ThreadLaunchService.ThreadLaunchService)({ checkWorktreeBase: () => Effect.void }),
+);

@@ -627,6 +627,8 @@ export interface GhosttySelectionPosition {
 
 export interface GhosttyTerminalSurfaceOptions {
   readonly theme: GhosttyTheme;
+  readonly prefersReducedMotion?: () => boolean;
+  readonly subscribeAnimationPreference?: (listener: () => void) => () => void;
   readonly font?: GhosttyTerminalFont;
   /** Read after font and WASM loading. */
   readonly visible?: boolean;
@@ -787,6 +789,7 @@ export class GhosttyTerminalSurface {
   private lastMouseMotionData: TerminalMouseReport | null = null;
   private mouseAnyEventTracking = false;
   private dprMedia: MediaQueryList | null = null;
+  private unsubscribeAnimationPreference: (() => void) | null = null;
   // Watch reduced motion changes to restart blink cycles that have no remaining timer.
   private readonly reducedMotionMedia = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   private inputLeft = -1;
@@ -830,6 +833,8 @@ export class GhosttyTerminalSurface {
     this.focused = input.ownerDocument.activeElement === input;
     this.watchDevicePixelRatio();
     this.reducedMotionMedia?.addEventListener("change", this.onReducedMotionChange);
+    this.unsubscribeAnimationPreference =
+      options.subscribeAnimationPreference?.(this.onReducedMotionChange) ?? null;
     mount.ownerDocument.fonts.addEventListener("loadingdone", this.onFontsLoaded);
     this.stopObservingResize = this.host.observeResize(mount, () => this.fit());
   }
@@ -1370,6 +1375,7 @@ export class GhosttyTerminalSurface {
     this.dprMedia?.removeEventListener("change", this.onDevicePixelRatioChange);
     this.dprMedia = null;
     this.reducedMotionMedia?.removeEventListener("change", this.onReducedMotionChange);
+    this.unsubscribeAnimationPreference?.();
     if (this.selectionScrollTimer !== null) window.clearInterval(this.selectionScrollTimer);
     if (this.resizeNotifyTimer !== null) {
       window.clearTimeout(this.resizeNotifyTimer);
@@ -2639,7 +2645,8 @@ export class GhosttyTerminalSurface {
       focused: this.focused,
       cursorBlinking: snapshot.cursorBlinking,
       cursorVisible: snapshot.cursorVisible,
-      reducedMotion: this.reducedMotionMedia?.matches ?? false,
+      reducedMotion:
+        this.options.prefersReducedMotion?.() ?? this.reducedMotionMedia?.matches ?? false,
     });
   }
 

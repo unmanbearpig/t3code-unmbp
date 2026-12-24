@@ -1,6 +1,8 @@
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
 import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
+import { AppGlobalShortcuts } from "../components/AppGlobalShortcuts";
+import { LeaderKeyCoordinator } from "../components/LeaderKeyCoordinator";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
@@ -71,6 +73,8 @@ import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
+import { installDesktopPasteAsText } from "../lib/desktopPasteAsText";
+import { installTextareaNewlineShortcut } from "../lib/textboxNewline";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
 
 // Confirming a hosted pairing link strips its token from the URL, which reloads the routes; the
@@ -175,6 +179,10 @@ function RootRouteView() {
 }
 
 function RootRouteBranch() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs the desktop paste event handler until unmount
+  useEffect(() => installDesktopPasteAsText(window.desktopBridge, window), []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- installs the window multiline editing shortcut until unmount
+  useEffect(() => installTextareaNewlineShortcut(window), []);
   const pathname = useLocation({ select: (location) => location.pathname });
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
@@ -233,6 +241,8 @@ function RootRouteBranch() {
     <CommandPalette>
       {/* Setup starts with an empty workspace, so the Welcome page has no thread list. */}
       <AppSidebarLayout showSidebar={!isWelcome}>
+        <LeaderKeyCoordinator />
+        <AppGlobalShortcuts />
         <Outlet />
       </AppSidebarLayout>
       {/* Beside the layout, so a pop-out does not read the main window's sidebar state. */}

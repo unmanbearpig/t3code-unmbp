@@ -29,7 +29,8 @@ export function toSortableTimestamp(iso: string | undefined): number | null {
 export type SettledThreadTimestampInput = Pick<
   EnvironmentThreadShell,
   "settledAt" | "latestUserMessageAt" | "latestRun" | "updatedAt"
->;
+> &
+  Partial<Pick<EnvironmentThreadShell, "settleWhenIdleAt">>;
 
 function maxTimestampMs(current: number, iso: string | null | undefined): number {
   if (iso == null) return current;
@@ -51,7 +52,11 @@ function resolveThreadActivityTimestampMs(
   return toSortableTimestamp(thread.updatedAt) ?? 0;
 }
 
+/** The timestamp a settled row sorts and labels by on every client: when it
+    was filed, else settledAt when stamped, otherwise the latest message or
+    turn stamp, then updatedAt. */
 export function resolveSettledThreadTimestamp(thread: SettledThreadTimestampInput): string | null {
+  if (thread.settleWhenIdleAt != null) return thread.settleWhenIdleAt;
   if (thread.settledAt != null && toSortableTimestamp(thread.settledAt) !== null) {
     return thread.settledAt;
   }
@@ -458,13 +463,15 @@ const IMPLIED_KEY_MAX_MS = 26 ** IMPLIED_KEY_WIDTH - 1;
  * anchor time, newest first, in a tier ahead of every arranged key. A move then only writes
  * the moved thread, even beside threads whose server is offline.
  */
-export function activeThreadSortKey(thread: {
-  readonly createdAt: string;
-  readonly unsettledAt?: string | null | undefined;
-  readonly activeOrderKey?: string | null | undefined;
-}): string {
+export function activeThreadSortKey<
+  T extends {
+    readonly createdAt: string;
+    readonly unsettledAt?: string | null | undefined;
+    readonly activeOrderKey?: string | null | undefined;
+  },
+>(thread: T, anchorTimestamp: (thread: T) => number = activeThreadAnchorTimestampMs): string {
   if (thread.activeOrderKey != null) return thread.activeOrderKey;
-  return activeOrderKeyAt(activeThreadAnchorTimestampMs(thread));
+  return activeOrderKeyAt(anchorTimestamp(thread));
 }
 
 export function activeOrderKeyAt(timestamp: number): string {

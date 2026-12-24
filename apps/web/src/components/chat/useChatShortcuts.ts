@@ -1,4 +1,5 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { addAppShortcutListener, isLeaderShortcutEvent } from "~/appShortcutEvents";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -234,7 +235,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
       return cachedShortcutContext;
     };
 
-    if (!inSideChatPane && shouldTypeToFocusComposer(event)) {
+    if (!inSideChatPane && !isLeaderShortcutEvent(event) && shouldTypeToFocusComposer(event)) {
       const shortcutContext = getShortcutContext();
       const claimsCiteSelection =
         (event.view?.document ?? document).querySelector(
@@ -368,10 +369,10 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     const onKeyDownCapture = (event: KeyboardEvent) =>
       pane ? handleSideChatShortcut(event, pane) : handleShortcut(event);
     const onKeyDown = (event: KeyboardEvent) => handleEscape(event);
-    paneWindow.addEventListener("keydown", onKeyDownCapture, true);
+    const unsubscribe = addAppShortcutListener(paneWindow, onKeyDownCapture, true);
     target.addEventListener("keydown", onKeyDown);
     return () => {
-      paneWindow.removeEventListener("keydown", onKeyDownCapture, true);
+      unsubscribe();
       target.removeEventListener("keydown", onKeyDown);
       if (pane) {
         embeddedPanes.delete(pane);

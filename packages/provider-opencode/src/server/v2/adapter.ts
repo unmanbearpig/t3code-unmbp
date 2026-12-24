@@ -185,6 +185,7 @@ interface ActiveTurn {
   steps: number;
   readonly models: Set<string>;
   lastStep: Tokens | undefined;
+  lastCacheWriteAt: string | undefined;
   before: string | null | undefined;
   compaction: { readonly nativeId: string; readonly startedAt: DateTime.Utc } | undefined;
   compactions: number;
@@ -743,6 +744,25 @@ const deliver = <E>(answer: Effect.Effect<void, E>) =>
 
 type ModelRef = ReturnType<typeof Model.Ref.make>;
 
+export function openCode2ProviderTurnTokenUsage(
+  tokens: NonNullable<Tokens>,
+  maxTokens: number | null,
+  updatedAt: string,
+  previousCacheWriteAt?: string,
+) {
+  const lastCacheWriteAt = tokens.cache.write > 0 ? updatedAt : previousCacheWriteAt;
+  return {
+    usedTokens: tokens.input + tokens.cache.read + tokens.cache.write + tokens.output,
+    maxTokens,
+    inputTokens: tokens.input + tokens.cache.read + tokens.cache.write,
+    cachedInputTokens: tokens.cache.read,
+    outputTokens: tokens.output,
+    reasoningOutputTokens: tokens.reasoning,
+    ...(lastCacheWriteAt === undefined ? {} : { lastCacheWriteAt }),
+    updatedAt,
+  };
+}
+
 // msg_ IDs cannot cross sessions; include session identity because T3 IDs repeat across environments.
 // Pre-acknowledgement IDs also establish fork/rollback boundaries.
 const turnPromptId = (sessionId: string, attemptId: string) =>
@@ -827,15 +847,18 @@ const turnTokenUsage = (turn: ActiveTurn, status: OrchestrationV2ProviderTurn["s
       };
 };
 
-const stepTokenUsage = (step: Tokens, maxTokens: number | undefined, updatedAt: DateTime.Utc) => ({
-  usedTokens: step.input + step.cache.read + step.cache.write + step.output,
-  maxTokens: maxTokens ?? null,
-  inputTokens: step.input + step.cache.read + step.cache.write,
-  cachedInputTokens: step.cache.read,
-  outputTokens: step.output,
-  reasoningOutputTokens: step.reasoning,
-  updatedAt: DateTime.formatIso(updatedAt),
-});
+const stepTokenUsage = (
+  step: Tokens,
+  maxTokens: number | undefined,
+  updatedAt: DateTime.Utc,
+  previousCacheWriteAt?: string,
+) =>
+  openCode2ProviderTurnTokenUsage(
+    step,
+    maxTokens ?? null,
+    DateTime.formatIso(updatedAt),
+    previousCacheWriteAt,
+  );
 
 export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: ProviderInstanceId) {
   const server = yield* OpenCode2Server.OpenCode2Server;
@@ -1900,6 +1923,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       steps: 0,
       models: new Set(),
       lastStep: undefined,
+      lastCacheWriteAt: undefined,
       before: undefined,
       compaction: undefined,
       compactions: 0,
@@ -2746,7 +2770,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         turnTokenUsage: turnTokenUsage(turn, terminal.status),
         ...(lastStep === undefined
           ? {}
-          : { tokenUsage: stepTokenUsage(lastStep, window, completedAt) }),
+          : {
+              tokenUsage: {
+                ...stepTokenUsage(lastStep, window, completedAt),
+                ...(turn.lastCacheWriteAt === undefined
+                  ? {}
+                  : { lastCacheWriteAt: turn.lastCacheWriteAt }),
+              },
+            }),
       });
       // Subagent turns are runless; their calls own settlement.
       if (state.subagent !== undefined) {
@@ -3461,11 +3492,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           if (stepWindow === undefined) {
             yield* startModelRefresh(directoryOf(turn.input.runtimePolicy.cwd));
           }
+          const tokenUsage = stepTokenUsage(
+            tokens,
+            stepWindow,
+            yield* DateTime.now,
+            turn.lastCacheWriteAt,
+          );
+          turn.lastCacheWriteAt = tokenUsage.lastCacheWriteAt;
           // A long turn, like a subagent's only one, would otherwise show no context usage until it ends.
-          return yield* emitProviderTurn(turn, {
-            ...turn.providerTurn,
-            tokenUsage: stepTokenUsage(tokens, stepWindow, yield* DateTime.now),
-          });
+          return yield* emitProviderTurn(turn, { ...turn.providerTurn, tokenUsage });
         }
         case "session.retry.scheduled":
           return yield* updateRetry(state, turn, event.data, event.data.at - event.created);

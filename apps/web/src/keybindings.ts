@@ -1,35 +1,27 @@
-import {
-  type KeybindingCommand,
-  type KeybindingShortcut,
-  type KeybindingWhenNode,
-  type ResolvedKeybindingRule,
-  type ResolvedKeybindingsConfig,
-  type ModelPickerJumpKeybindingCommand,
-  type ThreadJumpKeybindingCommand,
-  MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-  THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts/keybindings";
+import { shortcutStroke } from "@t3tools/shared/keybindings";
+import { leaderStrokeKey, matchesLeaderStroke } from "@t3tools/shared/leaderKey";
+import { isLeaderShortcutEvent } from "./appShortcutEvents";
+import { type KeybindingCommand, type KeybindingShortcut, type KeybindingWhenNode, type ResolvedKeybindingRule, type ResolvedKeybindingsConfig, type ModelPickerJumpKeybindingCommand, type ThreadJumpKeybindingCommand, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS, THREAD_JUMP_KEYBINDING_COMMANDS, type AppKeybindingShortcut } from "@t3tools/contracts/keybindings";
 import {
   createKeybindingShortcutMatcher,
   duplicateSymbolLetterKey,
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
+  matchesKeybindingShortcut,
   matchesKeybindingShortcutModifiers,
   normalizeEventKey,
   resolveEventKeys,
   resolveShortcutForComposerModifier,
   type ShortcutEventLike as SharedShortcutEventLike,
-  type ShortcutModifierStateLike,
+  type ShortcutModifierStateLike as SharedShortcutModifierStateLike,
   type ShortcutKeyboardLayoutMap,
   shiftedBracketKey,
   shortcutKeyFromEvent as sharedShortcutKeyFromEvent,
 } from "@t3tools/shared/keybindings";
 import { isElectron } from "./env";
-import { isEditableFocused } from "./lib/editableFocus";
 import { projectScriptIdFromCommand } from "./projectScripts";
 import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
 
-export type { ShortcutModifierStateLike } from "@t3tools/shared/keybindings";
 export function shortcutKeyFromEvent(
   event: Pick<ShortcutEventLike, "key" | "code" | "shiftKey" | "altKey">,
   platform: string,
@@ -43,11 +35,22 @@ export function shortcutKeyFromEvent(
     )
   );
 }
+import { isEditableFocused } from "./lib/editableFocus";
+import {
+  isComposerEmacsEditingShortcut,
+  isEmptyComposerEofShortcut,
+} from "./lib/composerEmacsShortcuts";
+import { isTextboxNewlineShortcut } from "./lib/textboxNewline";
+import { isSecretInputKillShortcut } from "./lib/secretInputEditing";
 
 export interface ShortcutEventLike extends SharedShortcutEventLike {
+  leaderKey?: boolean;
   target?: EventTarget | null;
+  isComposing?: boolean;
 }
-
+export interface ShortcutModifierStateLike extends SharedShortcutModifierStateLike {
+  leaderKey?: boolean;
+}
 export interface ShortcutMatchContext {
   terminalFocus: boolean;
   terminalOpen: boolean;
@@ -81,6 +84,25 @@ const TERMINAL_WORD_FORWARD = "\u001bf";
 const TERMINAL_LINE_START = "\u0001";
 const TERMINAL_LINE_END = "\u0005";
 const TERMINAL_DELETE_TO_LINE_START = "\u0015";
+export function matchesShortcut(
+  event: ShortcutEventLike,
+  shortcut: AppKeybindingShortcut,
+  platform = navigator.platform,
+  keyboardLayoutMap?: ShortcutKeyboardLayoutMap,
+  allowDottedIFallback = true,
+): boolean {
+  if ("leader" in shortcut !== isLeaderShortcutEvent(event)) return false;
+  if ("leader" in shortcut)
+    return matchesLeaderStroke(event, shortcut.leader, isMacPlatform(platform));
+  return matchesKeybindingShortcut(
+    event,
+    shortcut,
+    platform,
+    keyboardLayoutMap,
+    allowDottedIFallback,
+  );
+}
+
 function resolvePlatform(options: ShortcutMatchOptions | undefined): string {
   return options?.platform ?? navigator.platform;
 }
@@ -123,18 +145,21 @@ function matchesWhenClause(
 }
 
 export function shortcutConflictKey(
-  shortcut: KeybindingShortcut,
+  shortcut: AppKeybindingShortcut,
   platform = navigator.platform,
 ): string {
+  const leader = "leader" in shortcut;
+  const stroke = shortcutStroke(shortcut);
   const useMetaForMod = isMacPlatform(platform);
-  const metaKey = shortcut.metaKey || (shortcut.modKey && useMetaForMod);
-  const ctrlKey = shortcut.ctrlKey || (shortcut.modKey && !useMetaForMod);
+  const metaKey = stroke.metaKey || (stroke.modKey && useMetaForMod);
+  const ctrlKey = stroke.ctrlKey || (stroke.modKey && !useMetaForMod);
   return [
-    shortcut.key,
+    leader ? "leader" : "",
+    stroke.key,
     metaKey ? "meta" : "",
     ctrlKey ? "ctrl" : "",
-    shortcut.shiftKey ? "shift" : "",
-    shortcut.altKey ? "alt" : "",
+    stroke.shiftKey ? "shift" : "",
+    stroke.altKey ? "alt" : "",
   ].join("|");
 }
 
@@ -149,7 +174,7 @@ export function effectiveShortcutsForCommand(
   keybindings: ResolvedKeybindingsConfig,
   command: KeybindingCommand,
   options?: ShortcutMatchOptions,
-): KeybindingShortcut[] {
+): AppKeybindingShortcut[] {
   // Only bindings for the same key at or after the command's first rule can claim or shadow it.
   let singleKey: string | null = null;
   let boundKeys: Set<string> | null = null;
@@ -158,7 +183,7 @@ export function effectiveShortcutsForCommand(
     const binding = keybindings[index];
     if (!binding || binding.command !== command) continue;
     if (firstCommandIndex === -1) firstCommandIndex = index;
-    const key = binding.shortcut.key;
+    const key = shortcutStroke(binding.shortcut).key;
     if (singleKey === null) {
       singleKey = key;
     } else if (singleKey !== key) {
@@ -171,12 +196,12 @@ export function effectiveShortcutsForCommand(
   const platform = resolvePlatform(options);
   const context = resolveContext(options);
   const claimedShortcuts = new Set<string>();
-  const effective: KeybindingShortcut[] = [];
+  const effective: AppKeybindingShortcut[] = [];
 
   for (let index = keybindings.length - 1; index >= firstCommandIndex; index -= 1) {
     const binding = keybindings[index];
     if (!binding) continue;
-    const key = binding.shortcut.key;
+    const key = shortcutStroke(binding.shortcut).key;
     if (boundKeys === null ? key !== singleKey : !boundKeys.has(key)) continue;
     if (!matchesWhenClause(binding.whenAst, context)) continue;
 
@@ -199,7 +224,7 @@ function findEffectiveShortcutForCommand(
   keybindings: ResolvedKeybindingsConfig,
   command: KeybindingCommand,
   options?: ShortcutMatchOptions,
-): KeybindingShortcut | null {
+): AppKeybindingShortcut | null {
   return effectiveShortcutsForCommand(keybindings, command, options)[0] ?? null;
 }
 
@@ -241,9 +266,10 @@ function bindingIndexesByKey(
   if (indexesByKey) return indexesByKey;
   const built = new Map<string, number[]>();
   keybindings.forEach((binding, index) => {
-    const indexes = built.get(binding.shortcut.key);
+    const key = shortcutStroke(binding.shortcut).key;
+    const indexes = built.get(key);
     if (indexes) indexes.push(index);
-    else built.set(binding.shortcut.key, [index]);
+    else built.set(key, [index]);
   });
   indexesByKey = built;
   bindingIndexesByKeyCache.set(keybindings, indexesByKey);
@@ -259,12 +285,73 @@ function matchShortcutCommand(
   allowDottedIFallback: boolean,
   filterCommands: boolean,
 ): KeybindingCommand | null {
-  const { keys, matches: matchesEvent } = createKeybindingShortcutMatcher(
+  const platform = resolvePlatform(options);
+  const leaderEvent = isLeaderShortcutEvent(event);
+  const matcher = createKeybindingShortcutMatcher(
     event,
-    resolvePlatform(options),
+    platform,
     options?.keyboardLayoutMap ?? getKeyboardLayoutMap(),
     allowDottedIFallback,
   );
+  const keys = leaderEvent
+    ? new Set([event.key.toLowerCase(), leaderStrokeKey(event)])
+    : matcher.keys;
+  const isMac = isMacPlatform(platform);
+  const matchesEvent = (shortcut: AppKeybindingShortcut) =>
+    leaderEvent
+      ? "leader" in shortcut && matchesLeaderStroke(event, shortcut.leader, isMac)
+      : !("leader" in shortcut) && matcher.matches(shortcut);
+
+  // Most keydowns match no shortcut, so the when-clause context is only built once one does.
+  let context: ShortcutMatchContext | undefined;
+  const readContext = () => {
+    if (context) return context;
+    const extraContext = options?.readContext?.();
+    const resolved = resolveContext(
+      extraContext ? { ...options, context: { ...options?.context, ...extraContext } } : options,
+    );
+    if (
+      (extraContext?.editableFocus ?? options?.context?.editableFocus) === undefined &&
+      typeof document !== "undefined"
+    ) {
+      resolved.editableFocus = isEditableFocused(event.target ?? document.activeElement);
+    }
+    context = resolved;
+    return resolved;
+  };
+
+  // The citation comment popup is its own editor; nothing typed there settles the thread.
+  const inCitationComment = () => {
+    const target =
+      event.target ?? (typeof document !== "undefined" ? document.activeElement : null);
+    return (
+      typeof Element !== "undefined" &&
+      target instanceof Element &&
+      target.closest("[data-citation-comment-editor]") !== null
+    );
+  };
+
+  // Editing chords all use Ctrl or Alt, so plain typing skips their DOM checks.
+  if (!leaderEvent && (event.ctrlKey || event.altKey)) {
+    const target =
+      event.target ?? (typeof document !== "undefined" ? document.activeElement : null);
+    if (
+      (isTextboxNewlineShortcut(event, target) ||
+        isComposerEmacsEditingShortcut(event, target) ||
+        isSecretInputKillShortcut(event, target)) &&
+      !readContext().terminalFocus
+    ) {
+      return null;
+    }
+    if (
+      !inCitationComment() &&
+      isEmptyComposerEofShortcut(event, target) &&
+      !readContext().terminalFocus
+    ) {
+      return event.repeat ? null : "thread.settle";
+    }
+  }
+
   const indexesByKey = bindingIndexesByKey(keybindings);
   const candidates: number[] = [];
   for (const key of keys) {
@@ -278,7 +365,8 @@ function matchShortcutCommand(
   const bracketKey = shiftedBracketKey(event);
   const typedSymbol = SHORTCUT_SYMBOL_KEYS.has(typedKey) || bracketKey ? typedKey : undefined;
   const typedRank = (index: number) => {
-    const key = keybindings[index]?.shortcut.key;
+    const shortcut = keybindings[index]?.shortcut;
+    const key = shortcut && shortcutStroke(shortcut).key;
     return key === typedSymbol ? 2 : key === bracketKey ? 1 : 0;
   };
   candidates.sort((left, right) => typedRank(right) - typedRank(left) || right - left);
@@ -299,23 +387,6 @@ function matchShortcutCommand(
   ) {
     return null;
   }
-  // Most keydowns match no shortcut, so the when-clause context is only built once one does.
-  let context: ShortcutMatchContext | undefined;
-  const readContext = () => {
-    if (context) return context;
-    const extraContext = options?.readContext?.();
-    const resolved = resolveContext(
-      extraContext ? { ...options, context: { ...options?.context, ...extraContext } } : options,
-    );
-    if (
-      (extraContext?.editableFocus ?? options?.context?.editableFocus) === undefined &&
-      typeof document !== "undefined"
-    ) {
-      resolved.editableFocus = isEditableFocused(event.target ?? document.activeElement);
-    }
-    context = resolved;
-    return resolved;
-  };
 
   for (const index of candidates) {
     const binding = keybindings[index];
@@ -325,7 +396,7 @@ function matchShortcutCommand(
     const contextDependent = resolveShortcutForComposerModifier(binding, true) !== binding.shortcut;
     if (contextDependent && !matchesEvent(shortcutForContext(binding, bindingContext))) continue;
     if (!matchesWhenClause(binding.whenAst, bindingContext)) continue;
-    return binding.command;
+    return inCitationComment() && binding.command === "thread.settle" ? null : binding.command;
   }
   return null;
 }
@@ -385,9 +456,10 @@ export function formatShortcutKeyParts(
 }
 
 export function formatShortcutLabel(
-  shortcut: KeybindingShortcut,
+  shortcut: AppKeybindingShortcut,
   platform = navigator.platform,
 ): string {
+  if ("leader" in shortcut) return `Leader → ${formatShortcutLabel(shortcut.leader, platform)}`;
   const parts = formatShortcutKeyParts(shortcut, platform);
   return isMacPlatform(platform) ? parts.join("") : parts.join("+");
 }
@@ -475,8 +547,8 @@ export function shouldShowThreadJumpHintsForModifiers(
   keybindings: ResolvedKeybindingsConfig,
   options?: ShortcutMatchOptions,
 ): boolean {
-  // Holding a modifier is routine in a shell (Ctrl+C, Ctrl+R), so don't flash hints over it.
-  if (resolveContext(options).terminalFocus) {
+  // The terminal can write a key before app shortcuts run, so jump hints would be misleading.
+  if (resolveContext(options).terminalFocus && !modifiers.leaderKey) {
     return false;
   }
 
@@ -484,8 +556,8 @@ export function shouldShowThreadJumpHintsForModifiers(
 
   for (const command of THREAD_JUMP_KEYBINDING_COMMANDS) {
     const shortcut = findEffectiveShortcutForCommand(keybindings, command, options);
-    if (!shortcut) continue;
-    if (matchesKeybindingShortcutModifiers(modifiers, shortcut, platform)) {
+    if (!shortcut || "leader" in shortcut !== (modifiers.leaderKey === true)) continue;
+    if (matchesKeybindingShortcutModifiers(modifiers, shortcutStroke(shortcut), platform)) {
       return true;
     }
   }
@@ -601,6 +673,7 @@ export function isRichTextBoldShortcut(
     return false;
   }
   return (
+    !isLeaderShortcutEvent(event) &&
     selection !== null &&
     !selection.isCollapsed &&
     resolveEventKeys(event).has("b") &&

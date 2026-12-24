@@ -21,6 +21,7 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentCatalog } from "../../connection/catalog";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -1730,6 +1731,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       })),
     );
   }, [firstIssue, issueBadgeLabel, navigation, thread.environmentId, thread.issues]);
+  const retryEnvironment = useAtomCommand(environmentCatalog.retryNow);
+  const handleReconnect = useCallback(
+    () => void retryEnvironment(thread.environmentId),
+    [retryEnvironment, thread.environmentId],
+  );
   const handleRegenerateTitle = useCallback(
     () => onRegenerateThreadTitle(thread),
     [onRegenerateThreadTitle, thread],
@@ -2259,6 +2265,8 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         };
   }, [
     gt,
+    handleReconnect,
+    props.environmentLabel,
     handleArchive,
     handleSettle,
     handleUnsettle,
@@ -2323,8 +2331,20 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       onPress: () => handleMenuAction({ nativeEvent: { event: id } }),
     };
   }
-  const primaryAction = swipeButton(buttons.primary ?? buttons.secondary);
-  const secondaryAction = buttons.primary === null ? null : swipeButton(buttons.secondary);
+  const disconnected =
+    thread.connectionPhase !== undefined && thread.connectionPhase !== "connected";
+  const primaryAction = disconnected
+    ? {
+        label: "Reconnect",
+        accessibilityLabel: props.environmentLabel
+          ? `Reconnect to ${props.environmentLabel}`
+          : "Reconnect environment",
+        icon: "arrow.clockwise" as const,
+        onPress: handleReconnect,
+      }
+    : swipeButton(buttons.primary ?? buttons.secondary);
+  const secondaryAction =
+    disconnected || buttons.primary === null ? null : swipeButton(buttons.secondary);
   const canUseMenu =
     canOperateThread || (triageOnly && TRIAGE_MENU_ACTION_IDS.has(swipeActions.primary));
 
@@ -2824,7 +2844,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       </RowPressable>
     );
 
-  if (props.preview || selectionMode || !canUseMenu)
+  if (props.preview || selectionMode || (!disconnected && !canUseMenu))
     return (
       <View style={swipeContainerStyle}>
         {rowContent(() => {}, selectionMode ? undefined : rowAccessibility())}
@@ -2864,7 +2884,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           compactActions={variant !== "card"}
           containerStyle={swipeContainerStyle}
           enableTrackpadSwipe
-          fullSwipeAction={buttons.primary === null ? "none" : "primary"}
+          fullSwipeAction={!disconnected && buttons.primary === null ? "none" : "primary"}
           fullSwipeWidth={props.fullSwipeWidth ?? windowWidth - 32}
           listAnimatesLayout
           onDelete={handleDelete}
@@ -2879,7 +2899,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           simultaneousWith={props.simultaneousSwipeGesture}
           threadTitle={thread.title}
         >
-          {withMenu}
+          {disconnected
+            ? (close, swipe) => rowContent(close, rowAccessibility(swipe))
+            : withMenu}
         </ThreadSwipeable>
       )}
     </View>

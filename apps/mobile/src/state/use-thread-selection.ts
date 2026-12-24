@@ -106,6 +106,7 @@ function threadDetailToShell(projection: ThreadStructure | null) {
       latestRunRecord?.requestedAt ??
       thread.createdAt,
     archivedAt: thread.archivedAt,
+    settleWhenIdleAt: thread.settleWhenIdleAt ?? null,
     settledOverride: thread.settledOverride,
     settledAt: thread.settledAt,
     unsettledAt: thread.unsettledAt,

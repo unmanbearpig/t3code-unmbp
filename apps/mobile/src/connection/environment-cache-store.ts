@@ -1,3 +1,4 @@
+import { PerformanceTelemetry } from "@t3tools/client-runtime/platform";
 import {
   ORCHESTRATION_CACHE_SCHEMA_VERSION,
   COMPACT_THREAD_CACHE_SCHEMA_VERSION,
@@ -100,20 +101,30 @@ function mapDatabaseError(operation: CacheOperation) {
 
 function loadDecodedCache<A, B, E>(input: {
   readonly database: MobileDatabase.MobileDatabase["Service"];
+  readonly observer: PerformanceTelemetry.PerformanceObserver | null;
   readonly environmentId: EnvironmentId;
-  readonly kind: MobileDatabase.ClientCacheKind;
+  readonly kind: NonNullable<PerformanceTelemetry.PerformanceMeasurement["category"]>;
   readonly cacheKey: string;
   readonly operation: CacheOperation;
   readonly decode: (raw: string) => Effect.Effect<A, E>;
   readonly select: (value: A) => Option.Option<B>;
 }): Effect.Effect<Option.Option<B>, Persistence.ConnectionPersistenceError> {
-  return input.database.loadCache(input.environmentId, input.kind, input.cacheKey).pipe(
+  return PerformanceTelemetry.measure(
+    input.database.loadCache(input.environmentId, input.kind, input.cacheKey),
+    input.observer,
+    { operation: "cache.read", category: input.kind },
+    (raw) => ({ payloadChars: Option.isSome(raw) ? raw.value.length : 0 }),
+  ).pipe(
     Effect.mapError(mapDatabaseError(input.operation)),
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.succeed(Option.none<B>()),
         onSome: (raw) =>
-          input.decode(raw).pipe(
+          PerformanceTelemetry.measure(input.decode(raw), input.observer, {
+            operation: "cache.decode",
+            category: input.kind,
+            payloadChars: raw.length,
+          }).pipe(
             Effect.map(input.select),
             Effect.catch((cause) =>
               Effect.logWarning("Discarding corrupt mobile client cache record.", {
@@ -140,6 +151,23 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
   compress: (text: string) => Promise<string | Uint8Array> = compressText,
 ) {
   const database = yield* MobileDatabase.MobileDatabase;
+  const observer = yield* PerformanceTelemetry.PerformanceTelemetry;
+  const measureEncode = <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+    category: NonNullable<PerformanceTelemetry.PerformanceMeasurement["category"]>,
+  ) => PerformanceTelemetry.measure(effect, observer, { operation: "cache.encode", category });
+  const saveCache = (
+    environmentId: EnvironmentId,
+    category: NonNullable<PerformanceTelemetry.PerformanceMeasurement["category"]>,
+    cacheKey: string,
+    schemaVersion: number,
+    payload: string,
+  ) =>
+    PerformanceTelemetry.measure(
+      database.saveCache(environmentId, category, cacheKey, schemaVersion, payload),
+      observer,
+      { operation: "cache.write", category, payloadChars: payload.length },
+    );
   attachProjectFaviconDatabase(database);
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
     yieldToHost: yieldToScrollIdle,
@@ -164,6 +192,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     loadShell: Effect.fn("MobileEnvironmentCache.loadShell")((environmentId) =>
       loadDecodedCache({
         database,
+        observer,
         environmentId,
         kind: "shell",
         cacheKey: "snapshot",
@@ -188,27 +217,29 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     saveShell: Effect.fn("MobileEnvironmentCache.saveShell")(
       function* (environmentId, snapshot, origin) {
         yield* waitUntilScrollIdle;
-        const payload = yield* encodeStoredShellSnapshot({
-          schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
-          environmentId,
-          snapshot,
-          ...(origin === undefined ? {} : { origin }),
-        }).pipe(Effect.mapError((cause) => persistenceError("save-shell", cause)));
-        yield* waitUntilScrollIdle;
-        yield* database
-          .saveCache(
+        const payload = yield* measureEncode(
+          encodeStoredShellSnapshot({
+            schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
             environmentId,
-            "shell",
-            "snapshot",
-            ORCHESTRATION_CACHE_SCHEMA_VERSION,
-            payload,
-          )
-          .pipe(Effect.mapError(mapDatabaseError("save-shell")));
+            snapshot,
+            ...(origin === undefined ? {} : { origin }),
+          }),
+          "shell",
+        ).pipe(Effect.mapError((cause) => persistenceError("save-shell", cause)));
+        yield* waitUntilScrollIdle;
+        yield* saveCache(
+          environmentId,
+          "shell",
+          "snapshot",
+          ORCHESTRATION_CACHE_SCHEMA_VERSION,
+          payload,
+        ).pipe(Effect.mapError(mapDatabaseError("save-shell")));
       },
     ),
     loadThread: Effect.fn("MobileEnvironmentCache.loadThread")((environmentId, threadId) =>
       loadDecodedCache({
         database,
+        observer,
         environmentId,
         kind: "thread",
         cacheKey: threadId,
@@ -290,6 +321,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     loadServerConfig: Effect.fn("MobileEnvironmentCache.loadServerConfig")((environmentId) =>
       loadDecodedCache({
         database,
+        observer,
         environmentId,
         kind: "server-config",
         cacheKey: "config",
@@ -308,27 +340,29 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     saveServerConfig: Effect.fn("MobileEnvironmentCache.saveServerConfig")(
       function* (environmentId, config) {
         yield* waitUntilScrollIdle;
-        const payload = yield* encodeStoredServerConfig({
-          schemaVersion: SERVER_CONFIG_CACHE_SCHEMA_VERSION,
-          environmentId,
-          config,
-        }).pipe(Effect.mapError((cause) => persistenceError("save-server-config", cause)));
-        yield* waitUntilScrollIdle;
-        yield* database
-          .saveCache(
+        const payload = yield* measureEncode(
+          encodeStoredServerConfig({
+            schemaVersion: SERVER_CONFIG_CACHE_SCHEMA_VERSION,
             environmentId,
-            "server-config",
-            "config",
-            SERVER_CONFIG_CACHE_SCHEMA_VERSION,
-            payload,
-          )
-          .pipe(Effect.mapError(mapDatabaseError("save-server-config")));
+            config,
+          }),
+          "server-config",
+        ).pipe(Effect.mapError((cause) => persistenceError("save-server-config", cause)));
+        yield* waitUntilScrollIdle;
+        yield* saveCache(
+          environmentId,
+          "server-config",
+          "config",
+          SERVER_CONFIG_CACHE_SCHEMA_VERSION,
+          payload,
+        ).pipe(Effect.mapError(mapDatabaseError("save-server-config")));
         serverConfigReuse.forget(environmentId);
       },
     ),
     loadVcsRefs: Effect.fn("MobileEnvironmentCache.loadVcsRefs")((environmentId, cwd) =>
       loadDecodedCache({
         database,
+        observer,
         environmentId,
         kind: "vcs-refs",
         cacheKey: cwd,
@@ -343,16 +377,23 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     saveVcsRefs: Effect.fn("MobileEnvironmentCache.saveVcsRefs")(
       function* (environmentId, cwd, refs) {
         yield* waitUntilScrollIdle;
-        const payload = yield* encodeStoredVcsRefs({
-          schemaVersion: VCS_REFS_CACHE_SCHEMA_VERSION,
-          environmentId,
-          cwd,
-          refs,
-        }).pipe(Effect.mapError((cause) => persistenceError("save-vcs-refs", cause)));
+        const payload = yield* measureEncode(
+          encodeStoredVcsRefs({
+            schemaVersion: VCS_REFS_CACHE_SCHEMA_VERSION,
+            environmentId,
+            cwd,
+            refs,
+          }),
+          "vcs-refs",
+        ).pipe(Effect.mapError((cause) => persistenceError("save-vcs-refs", cause)));
         yield* waitUntilScrollIdle;
-        yield* database
-          .saveCache(environmentId, "vcs-refs", cwd, VCS_REFS_CACHE_SCHEMA_VERSION, payload)
-          .pipe(Effect.mapError(mapDatabaseError("save-vcs-refs")));
+        yield* saveCache(
+          environmentId,
+          "vcs-refs",
+          cwd,
+          VCS_REFS_CACHE_SCHEMA_VERSION,
+          payload,
+        ).pipe(Effect.mapError(mapDatabaseError("save-vcs-refs")));
       },
     ),
     removeVcsRefs: Effect.fn("MobileEnvironmentCache.removeVcsRefs")((environmentId, cwd) =>
