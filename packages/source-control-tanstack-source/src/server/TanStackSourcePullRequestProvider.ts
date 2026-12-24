@@ -344,7 +344,7 @@ export const make = Effect.gen(function* () {
           : ("unknown" as const),
     autoMergeEnabled: pull.autoMerge != null,
     ...(pull.autoMerge?.method === "merge" || pull.autoMerge?.method === "squash"
-      ? ({ autoMergeMethod: pull.autoMerge.method } as const)
+      ? { autoMergeMethod: pull.autoMerge.method }
       : {}),
   });
 
