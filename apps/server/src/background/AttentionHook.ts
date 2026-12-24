@@ -5,8 +5,11 @@
  * no urls and no command. Payload and setup: docs/user/attention-hook.md.
  */
 import type { ApplicationStoredEvent } from "@t3tools/contracts/applicationEvent";
-import { type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2StoredEvent, OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2StoredEvent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import type { AttentionHookSettings } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
@@ -18,7 +21,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as NodeOS from "node:os";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 

@@ -31,6 +31,7 @@ import type { FollowUpBehavior } from "../lib/followUpBehavior";
 import type { ReviewDefaultSection } from "../features/review/reviewModel";
 import { isMicrophoneKind, type MicrophoneEntry } from "../lib/microphonePriority";
 import { MOBILE_THEME_IDS, type MobileThemeId, type MobileThemeMode } from "../lib/mobileTheme";
+import { LeaderShortcut } from "@t3tools/contracts/settings";
 import * as MobileDatabase from "./mobile-database";
 import * as MobileSecureStorage from "./mobile-secure-storage";
 import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-storage";

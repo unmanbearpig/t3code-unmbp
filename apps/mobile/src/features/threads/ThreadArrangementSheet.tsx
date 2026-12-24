@@ -46,8 +46,8 @@ import {
 } from "../../state/thread-order";
 import { queuedThreadKeysAtom } from "../../state/use-thread-outbox";
 import { useThreadListActions } from "../home/useThreadListActions";
+import { applyPendingThreadOrder } from "@t3tools/client-runtime/state/thread-order";
 import {
-  applyPendingThreadOrder,
   createThreadMovePlanner,
   reconcilePendingThreadOrder,
   threadDragAction,

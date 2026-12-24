@@ -31,7 +31,11 @@ import {
 import { flushSync } from "react-dom";
 import { T, useGT, useMessages } from "gt-react";
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
-import type { KeybindingCommand, KeybindingShortcut, KeybindingWhenNode, AppKeybindingShortcut } from "@t3tools/contracts/keybindings";
+import type {
+  KeybindingCommand,
+  KeybindingWhenNode,
+  AppKeybindingShortcut,
+} from "@t3tools/contracts/keybindings";
 import type {
   ServerRemoveKeybindingInput,
   ServerUpsertKeybindingInput,

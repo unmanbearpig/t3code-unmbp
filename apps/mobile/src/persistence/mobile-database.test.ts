@@ -24,7 +24,7 @@ it.effect(
       sqlite.exec("PRAGMA user_version = 1");
       const inserted = Promise.withResolvers<void>();
       const resume = Promise.withResolvers<void>();
-      const environmentId = "environment" as import("@t3tools/contracts").EnvironmentId;
+      const environmentId = "environment" as import("@t3tools/contracts/baseSchemas").EnvironmentId;
 
       const connection = (handle: InstanceType<typeof DatabaseSync>) => ({
         execAsync: async (sql: string) => handle.exec(sql),

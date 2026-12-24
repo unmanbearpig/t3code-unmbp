@@ -1,4 +1,9 @@
-import { EXTERNAL_TERMINALS, ExternalTerminalLaunchError, type DesktopTerminalLaunchInput, type DesktopTerminalTarget } from "@t3tools/contracts/externalTerminal";
+import {
+  EXTERNAL_TERMINALS,
+  ExternalTerminalLaunchError,
+  type DesktopTerminalLaunchInput,
+  type DesktopTerminalTarget,
+} from "@t3tools/contracts/externalTerminal";
 import * as Schema from "effect/Schema";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -11,8 +16,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import { HttpClient } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 export class DesktopExternalTerminal extends Context.Service<
   DesktopExternalTerminal,

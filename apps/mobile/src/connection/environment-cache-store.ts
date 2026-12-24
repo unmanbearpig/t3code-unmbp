@@ -161,7 +161,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
     category: NonNullable<PerformanceTelemetry.PerformanceMeasurement["category"]>,
     cacheKey: string,
     schemaVersion: number,
-    payload: string,
+    payload: string | Uint8Array,
   ) =>
     PerformanceTelemetry.measure(
       database.saveCache(environmentId, category, cacheKey, schemaVersion, payload),
@@ -257,11 +257,10 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
         Effect.gen(function* () {
           yield* waitUntilScrollIdle;
           if (!isLatest()) return;
-          const payload = yield* encodeStoredThreadSnapshot({
-            environmentId,
-            threadId,
-            snapshot,
-          }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
+          const payload = yield* measureEncode(
+            encodeStoredThreadSnapshot({ environmentId, threadId, snapshot }),
+            "thread",
+          ).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
           if (!isLatest()) return;
           yield* waitUntilScrollIdle;
           if (!isLatest()) return;
@@ -269,7 +268,7 @@ export const make = Effect.fn("MobileEnvironmentCacheStore.make")(function* (
           yield* Option.match(payload, {
             onNone: () => database.removeCache(environmentId, "thread", threadId),
             onSome: (encoded) =>
-              database.saveCache(
+              saveCache(
                 environmentId,
                 "thread",
                 threadId,

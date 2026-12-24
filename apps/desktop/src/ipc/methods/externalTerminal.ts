@@ -1,4 +1,8 @@
-import { DesktopTerminalLaunchInput, DesktopTerminalLaunchResult, DesktopTerminalTarget } from "@t3tools/contracts/externalTerminal";
+import {
+  DesktopTerminalLaunchInput,
+  DesktopTerminalLaunchResult,
+  DesktopTerminalTarget,
+} from "@t3tools/contracts/externalTerminal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

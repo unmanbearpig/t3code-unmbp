@@ -2,7 +2,18 @@
 import { shortcutStroke } from "@t3tools/shared/keybindings";
 import { leaderStrokeKey, matchesLeaderStroke } from "@t3tools/shared/leaderKey";
 import { isLeaderShortcutEvent } from "./appShortcutEvents";
-import { type KeybindingCommand, type KeybindingShortcut, type KeybindingWhenNode, type ResolvedKeybindingRule, type ResolvedKeybindingsConfig, type ModelPickerJumpKeybindingCommand, type ThreadJumpKeybindingCommand, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS, THREAD_JUMP_KEYBINDING_COMMANDS, type AppKeybindingShortcut } from "@t3tools/contracts/keybindings";
+import {
+  type KeybindingCommand,
+  type KeybindingShortcut,
+  type KeybindingWhenNode,
+  type ResolvedKeybindingRule,
+  type ResolvedKeybindingsConfig,
+  type ModelPickerJumpKeybindingCommand,
+  type ThreadJumpKeybindingCommand,
+  MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
+  THREAD_JUMP_KEYBINDING_COMMANDS,
+  type AppKeybindingShortcut,
+} from "@t3tools/contracts/keybindings";
 import {
   createKeybindingShortcutMatcher,
   duplicateSymbolLetterKey,

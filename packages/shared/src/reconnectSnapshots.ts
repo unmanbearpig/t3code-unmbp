@@ -1,12 +1,12 @@
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { sha256 } from "@noble/hashes/sha2";
+import * as Hex from "effect/encoding/Hex";
 
 type ServerProviderCatalog = Pick<
   typeof ServerProvider.Encoded,
   "models" | "skills" | "slashCommands"
 >;
-import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
-import type { ServerProvider } from "@t3tools/contracts/server";
-import { sha256 } from "@noble/hashes/sha2";
-import * as Hex from "effect/encoding/Hex";
 
 const revision = (value: unknown) =>
   Hex.encode(

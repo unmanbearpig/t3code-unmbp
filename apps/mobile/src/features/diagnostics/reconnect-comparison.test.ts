@@ -182,7 +182,7 @@ it.effect("records ordinary retries with one arm and starts a new event after re
           loadCache: (_env, _kind, key) => Effect.succeed(Option.fromUndefinedOr(rows.get(key))),
           saveCache: (_env, _kind, key, _version, value) =>
             Effect.sync(() => {
-              rows.set(key, value);
+              rows.set(key, String(value));
             }),
         }),
       ),
@@ -250,7 +250,7 @@ it.effect("records supervisor failures and interruption while cancelling a stall
           loadCache: (_env, _kind, key) => Effect.succeed(Option.fromUndefinedOr(rows.get(key))),
           saveCache: (_env, _kind, key, _version, value) =>
             Effect.sync(() => {
-              rows.set(key, value);
+              rows.set(key, String(value));
             }),
           listCache: () => Effect.sync(() => [...rows.values()]),
           removeCache: (_env, _kind, key) =>
@@ -422,8 +422,9 @@ it.effect.each(["timeout", "interrupted", "connecting", "unavailable"] as const)
             loadCache: (_env, _kind, key) => Effect.succeed(Option.fromUndefinedOr(rows.get(key))),
             saveCache: (_env, _kind, key, _version, payload) =>
               Effect.sync(() => {
-                rows.set(key, payload);
-                if (payload.startsWith("{")) saved.push(decoder(payload));
+                rows.set(key, String(payload));
+                if (typeof payload === "string" && payload.startsWith("{"))
+                  saved.push(decoder(payload));
               }),
             listCache: () => Effect.succeed([...rows.values()]),
             removeCache: (_env, _kind, key) =>

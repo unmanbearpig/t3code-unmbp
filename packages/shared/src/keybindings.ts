@@ -1,5 +1,16 @@
 import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
-import { type KeybindingRule, type KeybindingShortcut, type KeybindingWhenNode, type ResolvedKeybindingRule, type ResolvedKeybindingsConfig, MAX_KEYBINDINGS_COUNT, MAX_WHEN_EXPRESSION_DEPTH, MODEL_PICKER_JUMP_KEYBINDING_COMMANDS, THREAD_JUMP_KEYBINDING_COMMANDS, type AppKeybindingShortcut } from "@t3tools/contracts/keybindings";
+import {
+  type KeybindingRule,
+  type KeybindingShortcut,
+  type KeybindingWhenNode,
+  type ResolvedKeybindingRule,
+  type ResolvedKeybindingsConfig,
+  MAX_KEYBINDINGS_COUNT,
+  MAX_WHEN_EXPRESSION_DEPTH,
+  MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
+  THREAD_JUMP_KEYBINDING_COMMANDS,
+  type AppKeybindingShortcut,
+} from "@t3tools/contracts/keybindings";
 
 export {
   createKeybindingShortcutMatcher,

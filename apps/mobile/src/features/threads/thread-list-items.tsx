@@ -2898,9 +2898,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
           simultaneousWith={props.simultaneousSwipeGesture}
           threadTitle={thread.title}
         >
-          {disconnected
-            ? (close, swipe) => rowContent(close, rowAccessibility(swipe))
-            : withMenu}
+          {disconnected ? (close, swipe) => rowContent(close, rowAccessibility(swipe)) : withMenu}
         </ThreadSwipeable>
       )}
     </View>

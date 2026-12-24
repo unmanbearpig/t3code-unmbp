@@ -6,7 +6,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Platform } from "react-native";
 import { TextInput, View } from "react-native";
 import { useState } from "react";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { LeaderShortcut } from "@t3tools/contracts/settings";
 import { parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

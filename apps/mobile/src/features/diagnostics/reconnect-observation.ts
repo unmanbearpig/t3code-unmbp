@@ -1,5 +1,9 @@
 import { OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
-import type { ReconnectComparisonAssignment, ReconnectComparisonAttempt, ReconnectComparisonPlan } from "@t3tools/contracts/reconnectComparison";
+import type {
+  ReconnectComparisonAssignment,
+  ReconnectComparisonAttempt,
+  ReconnectComparisonPlan,
+} from "@t3tools/contracts/reconnectComparison";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import type { ReconnectComparison as Comparison } from "@t3tools/client-runtime/connection";
 import { providerCatalogRevision } from "@t3tools/shared/reconnectSnapshots";

@@ -1,5 +1,8 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ThreadJumpKeybindingCommand, KeybindingCommand } from "@t3tools/contracts/keybindings";
+import type {
+  ThreadJumpKeybindingCommand,
+  KeybindingCommand,
+} from "@t3tools/contracts/keybindings";
 import { use, useEffect } from "react";
 
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";

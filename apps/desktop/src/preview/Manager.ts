@@ -4,7 +4,28 @@ import { createPreviewLeaderKeyHandler } from "./PreviewLeaderKey.ts";
 import { PREVIEW_LEADER_INPUT_CHANNEL } from "../ipc/channels.ts";
 import * as NodeZlib from "node:zlib";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
-import { DesktopPreviewAnnotationVoiceEventSchema, DesktopPreviewRecordingInputSchema, DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER, type DesktopPreviewAnnotationTheme, type DesktopPreviewAnnotationVoiceConfig, type DesktopPreviewAnnotationVoiceState, type DesktopPreviewColorScheme, type DesktopPreviewFavicon, type DesktopPreviewFindResultEvent, type DesktopPreviewOpenLinkEvent, type DesktopPreviewPointerEvent, type PreviewAnnotationPayload, type PreviewAnnotationRect, type PreviewAnnotationSubmissionResult, type DesktopPreviewRecordingArtifact, type DesktopPreviewRecordingFrame, type DesktopPreviewRecordingInputEvent, type DesktopPreviewScreenshotArtifact, type DesktopPreviewTabDefaults, type DesktopLeaderConfig } from "@t3tools/contracts/ipc";
+import {
+  DesktopPreviewAnnotationVoiceEventSchema,
+  DesktopPreviewRecordingInputSchema,
+  DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER,
+  type DesktopPreviewAnnotationTheme,
+  type DesktopPreviewAnnotationVoiceConfig,
+  type DesktopPreviewAnnotationVoiceState,
+  type DesktopPreviewColorScheme,
+  type DesktopPreviewFavicon,
+  type DesktopPreviewFindResultEvent,
+  type DesktopPreviewOpenLinkEvent,
+  type DesktopPreviewPointerEvent,
+  type PreviewAnnotationPayload,
+  type PreviewAnnotationRect,
+  type PreviewAnnotationSubmissionResult,
+  type DesktopPreviewRecordingArtifact,
+  type DesktopPreviewRecordingFrame,
+  type DesktopPreviewRecordingInputEvent,
+  type DesktopPreviewScreenshotArtifact,
+  type DesktopPreviewTabDefaults,
+  type DesktopLeaderConfig,
+} from "@t3tools/contracts/ipc";
 import type { PreviewForwardedShortcut } from "@t3tools/contracts/keybindings";
 import type { PreviewAutomationLoadError } from "@t3tools/contracts/previewAutomation";
 import * as HostProcess from "@t3tools/shared/HostProcess";

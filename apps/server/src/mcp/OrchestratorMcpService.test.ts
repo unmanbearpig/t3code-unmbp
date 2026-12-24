@@ -3756,6 +3756,15 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         wrapGit: (real) =>
           GitVcsDriver.GitVcsDriver.of({
             ...real,
+            execute: () =>
+              Effect.succeed({
+                exitCode: ChildProcessSpawner.ExitCode(0),
+                stdout: ".git",
+                stderr: "",
+                stdoutTruncated: false,
+                stderrTruncated: false,
+              }),
+            listLocalBranchNames: () => Effect.succeed(["main"]),
             resolvePrimaryRemoteName: () => Effect.succeed("origin"),
             resolveDefaultBranchName: () => Effect.succeed("main"),
             resolveCommit: () => Effect.succeed({ commitSha: "abc123" }),
@@ -5781,6 +5790,9 @@ describe("OrchestratorMcpService scheduled tasks that launch a fresh worktree pe
           checkWorktreeBase: () => Effect.void,
         }),
         ServerSettings.layerTest(),
+        ServerConfig.layerTest(workspaceRoot, { prefix: "t3-mcp-schedule-config-" }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
         layerGit,
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({
           list: () =>

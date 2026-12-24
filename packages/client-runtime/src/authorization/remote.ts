@@ -347,7 +347,7 @@ export const resolveDirectDpopWebSocketConnection = Effect.fn(
     url: upgradeProofUrl(url),
     accessToken: input.accessToken,
   });
-  appendClientConnectionParams(url, input.clientMetadata, "direct", yield* readClientOwnerParams);
+  yield* appendClientAnalyticsParams(url, input.clientMetadata, "direct");
   return {
     socketUrl: url.toString(),
     socketHeaders: { authorization: `DPoP ${input.accessToken}`, dpop },

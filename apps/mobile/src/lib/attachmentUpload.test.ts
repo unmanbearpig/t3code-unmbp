@@ -227,6 +227,7 @@ describe("prepareTurnAttachments", () => {
     mocks.runAtomCommand.mockReset();
     mocks.readAtom.mockReset();
     mocks.upload.mockReset();
+    mocks.platformOS = "ios";
     mocks.modernUpload.mockReset();
     mocks.createLegacyUploadTask.mockReset();
     mocks.cancelUpload.mockReset();

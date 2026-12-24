@@ -1,4 +1,4 @@
-import { threadListInboxReturns } from "./threadList";
+import { threadListInboxReturns } from "@t3tools/client-runtime/state/thread-list";
 import { WORKING_EXIT_GRACE_MS } from "@t3tools/client-runtime/state/thread-inbox";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
@@ -777,7 +777,6 @@ it("returns a thread from the Working shelf once its exit grace expires", async 
       searchQuery: "",
       searchMatches: new Map(),
       settlementEnvironmentIds: new Set(),
-      snoozeEnvironmentIds: new Set(),
       pinReorderEnvironmentIds: new Set(),
       activeReorderEnvironmentIds: new Set(),
       queuedThreadKeys: new Set(),

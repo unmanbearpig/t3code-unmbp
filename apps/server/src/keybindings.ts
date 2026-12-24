@@ -1,4 +1,12 @@
-import { KeybindingRule, KeybindingsConfigError, KeybindingShortcut, KeybindingWhenNode, MAX_KEYBINDINGS_COUNT, ResolvedKeybindingRule, ResolvedKeybindingsConfig, type AppKeybindingShortcut } from "@t3tools/contracts/keybindings";
+import {
+  KeybindingRule,
+  KeybindingsConfigError,
+  KeybindingWhenNode,
+  MAX_KEYBINDINGS_COUNT,
+  ResolvedKeybindingRule,
+  ResolvedKeybindingsConfig,
+  type AppKeybindingShortcut,
+} from "@t3tools/contracts/keybindings";
 import {
   type ServerRemoveKeybindingInput,
   type ServerUpsertKeybindingInput,

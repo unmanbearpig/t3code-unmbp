@@ -1,5 +1,9 @@
 /* oxlint-disable t3code/no-mock-soup-in-tests -- [unmbp] fork tests predate this rule; port them to Story.make or real layers when they change. */
-import type { DesktopTerminalLaunchInput, DesktopTerminalLaunchResult, DesktopTerminalTarget } from "@t3tools/contracts/externalTerminal";
+import type {
+  DesktopTerminalLaunchInput,
+  DesktopTerminalLaunchResult,
+  DesktopTerminalTarget,
+} from "@t3tools/contracts/externalTerminal";
 import { useLayoutEffect } from "react";
 import { act, render } from "../../test/render";
 import { expect, it, vi } from "vite-plus/test";
