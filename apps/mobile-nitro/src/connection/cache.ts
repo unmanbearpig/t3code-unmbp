@@ -83,6 +83,7 @@ const THREAD_OPTIONAL_DATE_KEYS = [
   "snoozedAt",
   "pinnedAt",
   "autoSettleDisabledAt",
+  "settleWhenIdleAt",
   "activeOrderAt",
   "lastVisitedAt",
   "deletedAt",
