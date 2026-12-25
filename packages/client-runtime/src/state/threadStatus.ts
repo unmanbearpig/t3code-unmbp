@@ -1,5 +1,5 @@
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
-import { hasUnseenRunFailure } from "./threadSettled.ts";
+import { hasUnseenRunFailure, threadWokeAt, type ThreadSnoozeShell } from "./threadSettled.ts";
 
 export type ThreadListStatus =
   | "connecting"
@@ -115,6 +115,16 @@ export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): Th
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
   return hasUnseenRunFailure(thread) ? status : "ready";
+}
+
+/** Whether the row's badge says Done. A more urgent status or an unseen wake shows in its place. */
+export function isThreadDone(
+  thread: ThreadListRowStatusInput & ThreadSnoozeShell,
+  options: { readonly now: string },
+): boolean {
+  if (!hasUnseenCompletion(thread) || resolveThreadListRowStatus(thread) !== "ready") return false;
+  const wokeAt = threadWokeAt(thread, options);
+  return wokeAt === null || !(Date.parse(thread.lastVisitedAt ?? "") < Date.parse(wokeAt));
 }
 
 /** Whether a row steps back visually: it is busy, or it is read and has nothing new. */

@@ -798,6 +798,8 @@ export interface ThreadListItem {
   readonly groupActive?: boolean;
   readonly thread: EnvironmentThreadShell;
   readonly variant: ThreadListVariant;
+  /** Lists above every section, where rows sort by when they finished and cannot be moved. */
+  readonly done?: true;
   readonly snoozed: boolean;
   readonly pinned: boolean;
   readonly wokeAt: string | null;
@@ -1002,6 +1004,7 @@ export function threadListRowsAreEqual<P extends ThreadListPendingTask>(
         previous.item.groupEnd === item.item.groupEnd &&
         previous.item.groupActive === item.item.groupActive &&
         previous.item.variant === item.item.variant &&
+        previous.item.done === item.item.done &&
         previous.item.snoozed === item.item.snoozed &&
         previous.item.pinned === item.item.pinned &&
         previous.item.wokeAt === item.item.wokeAt &&
@@ -1155,10 +1158,11 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
         ? snoozeWakeLabel(item.thread.snoozedUntil, { now: input.snoozeLabelNow }, resolve)
         : undefined;
     const move =
-      item.variant === "card"
+      item.variant === "card" && !item.done
         ? input.moveAvailability?.get(`${item.thread.environmentId}:${item.thread.id}`)
         : undefined;
     const reorderSupported =
+      !item.done &&
       !item.snoozed &&
       (item.pinned
         ? input.pinReorderEnvironmentIds?.has(item.thread.environmentId) === true
@@ -1209,16 +1213,19 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
   const folders = input.projectFolders;
   // Folders list only the active section, whose rows have no headings.
   const pinnedEnd = folders?.[0]?.startIndex ?? activeEnd;
+  const firstNotDone = input.items.findIndex((item) => !item.done);
+  const doneEnd = firstNotDone === -1 ? threadItems.length : firstNotDone;
   const result: ThreadListRowItem<P>[] = [
+    ...threadItems.slice(0, doneEnd),
     ...pendingItems,
     ...(folders != null
       ? [
-          ...section(0, pinnedEnd, ["pinned"]),
+          ...section(doneEnd, pinnedEnd, ["pinned"]),
           ...spliceProjectFolderListItems(threadItems, activeEnd, folders, shelfDisabled).slice(
             pinnedEnd,
           ),
         ]
-      : section(0, activeEnd, ["pinned", "active"])),
+      : section(doneEnd, activeEnd, ["pinned", "active"])),
   ];
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
@@ -1366,7 +1373,10 @@ export function buildThreadListItems(input: {
     );
     const slim = new Set([...partition.snoozedThreads, ...partition.settledThreads]);
     const snoozedThreads = new Set(partition.snoozedThreads);
-    const pinnedThreads = new Set(partition.pinnedThreads);
+    const pinnedThreads = new Set([
+      ...partition.pinnedThreads,
+      ...partition.doneThreads.filter((thread) => thread.pinnedAt != null),
+    ]);
     return {
       items: results.map((thread, index) => ({
         thread,
@@ -1422,7 +1432,7 @@ export function buildThreadListItems(input: {
   const push = (
     section: ThreadListSection,
     listed: ReadonlyArray<EnvironmentThreadShell>,
-    shape: Pick<ThreadListItem, "variant" | "snoozed" | "pinned">,
+    shape: Pick<ThreadListItem, "variant" | "done" | "snoozed" | "pinned">,
     loaded: ReadonlyArray<EnvironmentThreadShell> | null = listed,
   ) => {
     // A closed shelf keeps only the open thread. Its group cannot expand until the shelf opens.
@@ -1453,6 +1463,13 @@ export function buildThreadListItems(input: {
       });
     }
   };
+  // Flat rows: a group heading would pull its members out of finish order.
+  push(
+    "done",
+    partition.doneThreads,
+    { variant: "card", done: true, snoozed: false, pinned: true },
+    null,
+  );
   push("pinned", orderedPinned, { variant: "card", snoozed: false, pinned: true });
   let folders: ThreadListProjectFolder[] | null = null;
   if (projectFolders !== null) {

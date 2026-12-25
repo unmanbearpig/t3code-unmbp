@@ -12,10 +12,11 @@ type RowPosition = {
   section: string | undefined;
 };
 
-// Starting or finishing a run can carry a row across the whole list, so it fades out at its old
-// place and in at its new one instead of sliding.
-const crossesWorking = (from: RowPosition, to: RowPosition) =>
-  from.section !== to.section && (from.section === "working" || to.section === "working");
+// Starting or finishing a run, or opening its result, can carry a row across the whole list, so it
+// fades out at its old place and in at its new one instead of sliding.
+const crossesList = (from: RowPosition, to: RowPosition) =>
+  from.section !== to.section &&
+  [from.section, to.section].some((section) => section === "working" || section === "done");
 
 function progress(animation: Animation) {
   return animation.playState === "finished"
@@ -189,7 +190,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       if (positions !== null) {
         for (const [node, position] of positions) {
           const nextPosition = next.get(node);
-          if (nextPosition !== undefined && crossesWorking(position, nextPosition)) {
+          if (nextPosition !== undefined && crossesList(position, nextPosition)) {
             crossed.add(node);
           }
           if ((!nextPosition || crossed.has(node)) && position.height > 0) fadeCount++;

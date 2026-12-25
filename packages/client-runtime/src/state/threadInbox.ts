@@ -415,7 +415,6 @@ export function createInboxReturnTracker() {
           const excluded =
             thread.archivedAt != null ||
             thread.deletedAt != null ||
-            thread.pinnedAt != null ||
             thread.settledOverride === "settled" ||
             effectiveSnoozed(thread, {
               // oxlint-disable-next-line effecttsgo/global-date -- Snooze checks compare wall-clock ISO times.

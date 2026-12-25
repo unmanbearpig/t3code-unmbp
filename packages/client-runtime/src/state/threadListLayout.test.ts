@@ -29,7 +29,12 @@ const [pinned, active, working, settledOpen, settledOther] = previewThreads({
   providerInstanceId: ProviderInstanceId.make("codex"),
   now: Date.parse(NOW),
   random: null,
-}).map((sample) => ({ ...sample.thread, pinnedAt: null, settledOverride: null }));
+}).map((sample) => ({
+  ...sample.thread,
+  pinnedAt: null,
+  settledOverride: null,
+  lastVisitedAt: NOW,
+}));
 
 it("offers the matching pin action in the title menu only for eligible threads", () => {
   const thread = active!;
@@ -59,6 +64,52 @@ it("keeps flat project-folder rows in send order when threads share a hidden gro
     isWorking: () => false,
   });
   expect(activeThreads.map((row) => row.id)).toEqual(["latest", "middle-grouped", "older-grouped"]);
+});
+
+it("lists Done threads above everything else, latest first, until they are opened", () => {
+  const groupA = { id: "group-a", name: "Alpha" };
+  const finished = (id: string, completedAt: string, lastVisitedAt: string) => ({
+    ...working!,
+    id: ThreadId.make(id),
+    latestRun: { ...working!.latestRun!, status: "completed" as const, completedAt },
+    lastVisitedAt,
+  });
+  const at = (hour: number) => `2026-06-01T0${hour}:00:00.000Z`;
+  const threads = [
+    { ...finished("opened", at(8), at(9)), pinnedAt: at(1) },
+    { ...finished("done-pinned", at(4), at(1)), pinnedAt: at(1) },
+    { ...finished("done-grouped", at(6), at(1)), group: groupA },
+    { ...finished("grouped", at(7), at(9)), group: groupA },
+    finished("done", at(5), at(1)),
+    { ...finished("done-settled", at(8), at(1)), settledOverride: "settled" as const },
+    { ...finished("woke", at(8), at(1)), snoozedAt: at(1), snoozedUntil: at(9) },
+  ];
+  const layout = buildThreadListItems({ threads, environmentId: null, searchQuery: "", now: NOW });
+  const rows = buildThreadListRowItems({
+    ...layout,
+    pendingTasks: [
+      { key: "unsent", environmentId: working!.environmentId, projectId: working!.projectId },
+    ] as never[],
+    pinReorderEnvironmentIds: new Set([working!.environmentId]),
+  });
+  expect(
+    rows.map((row) =>
+      row.type === "list-thread"
+        ? `${row.item.thread.id}:pinned=${row.item.pinned}:reorder=${row.reorderSupported}`
+        : row.type,
+    ),
+  ).toEqual([
+    "done-grouped:pinned=false:reorder=false",
+    "done:pinned=false:reorder=false",
+    "done-pinned:pinned=true:reorder=false",
+    "list-pending",
+    "opened:pinned=true:reorder=true",
+    "list-group",
+    "grouped:pinned=false:reorder=false",
+    "woke:pinned=false:reorder=false",
+    "list-settled-shelf",
+    "done-settled:pinned=false:reorder=false",
+  ]);
 });
 
 it("swaps Snooze into full swipe without promoting the second button when snooze is gated", () => {

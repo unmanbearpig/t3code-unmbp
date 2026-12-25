@@ -126,7 +126,6 @@ import {
   useOlderSettledShelf,
   useOlderSettledShelfGrowth,
 } from "../../state/olderSettledShelf.ts";
-import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
   environmentOperateScopesAtom,
@@ -549,22 +548,11 @@ function observeInbox(
   return threadListInboxReturns.observe(threads);
 }
 
-const tracksInboxReturns = (preferences: Preferences) =>
-  preferences.workingShelfEnabled && !preferences.boringSidebarEnabled;
-
 /**
  * Covered Chats holds its rows, but a thread's place in the inbox is set when it is seen to stop
- * working. These keep seeing that, and read the setting live: Settings can change it meanwhile.
+ * working. This keeps seeing that.
  */
 function HiddenInboxObserver(props: { readonly searching: boolean }) {
-  const tracked = useAtomValue(preferencesAtom, tracksInboxReturns);
-  useLayoutEffect(() => {
-    if (!tracked) threadListInboxReturns.observe(null);
-  }, [tracked]);
-  return tracked ? <HiddenInboxThreads searching={props.searching} /> : null;
-}
-
-function HiddenInboxThreads(props: { readonly searching: boolean }) {
   const shells = useAtomValue(
     props.searching
       ? environmentThreadShells.liveNavigationThreadShellsAtom
@@ -873,11 +861,7 @@ function ChatsContent() {
     threadListInboxReturns.getSnapshot,
     focused,
   );
-  const inboxTracked = tracksInboxReturns(preferences);
-  const inbox = useMemo(
-    () => observeInbox(inboxTracked ? threads : null, inboxVersion),
-    [threads, inboxTracked, inboxVersion],
-  );
+  const inbox = useMemo(() => observeInbox(threads, inboxVersion), [threads, inboxVersion]);
   const {
     settlementEnvironmentIds,
     snoozeEnvironmentIds,

@@ -26,17 +26,21 @@ import {
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed, isFiledAsSettled } from "./threadSettled.ts";
 import { isShownUnderParent, movedThreadCopyKeys } from "./threadShell.ts";
+import { isThreadDone } from "./threadStatus.ts";
 import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
   sortSettledThreads,
+  toSortableTimestamp,
   type SettledThreadTimestampInput,
 } from "./threadSort.ts";
 
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
 
-export type ThreadListSection = "pinned" | "active" | "working" | "snoozed" | "settled";
+/** The section a thread's saved state puts it in, and where it lists once it is not Done. */
+export type ThreadListHomeSection = "pinned" | "active" | "working" | "snoozed" | "settled";
+export type ThreadListSection = "done" | ThreadListHomeSection;
 
 export type VisibleThreadListThread = Pick<
   EnvironmentThreadShell,
@@ -157,7 +161,7 @@ export function resolveThreadListSection(input: {
   readonly settled: boolean;
   readonly pinned: boolean;
   readonly working?: boolean | undefined;
-}): ThreadListSection {
+}): ThreadListHomeSection {
   if (input.snoozed) return "snoozed";
   if (input.settled) return "settled";
   if (input.pinned) return "pinned";
@@ -197,8 +201,20 @@ export type PartitionableThread = Pick<
   | "updatedAt"
   | "activeOrderKey"
 > &
-  Partial<Pick<EnvironmentThreadShell, "settleWhenIdleAt">> & {
-    readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
+  Partial<
+    Pick<
+      EnvironmentThreadShell,
+      | "blockedOnThreadWait"
+      | "connectionPhase"
+      | "lastVisitedAt"
+      | "pendingBackgroundTasks"
+      | "settleWhenIdleAt"
+    >
+  > & {
+    readonly source?: Pick<
+      EnvironmentThreadShell["source"],
+      "latestRunQuiet" | "pendingRuntimeRequest"
+    >;
   };
 
 export interface PartitionThreadListInput<T extends PartitionableThread> {
@@ -220,12 +236,14 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
     | ((
         thread: T,
         threadKey: string,
-      ) => { readonly section: ThreadListSection; readonly thread: T } | null)
+      ) => { readonly section: ThreadListHomeSection; readonly thread: T } | null)
     | undefined;
 }
 
 export interface ThreadListPartition<T> {
   readonly visibleThreads: readonly T[];
+  /** Finished threads the user has not opened, latest first. They list above every section. */
+  readonly doneThreads: readonly T[];
   readonly pinnedThreads: readonly T[];
   readonly activeThreads: readonly T[];
   readonly workingThreads: readonly T[];
@@ -287,11 +305,11 @@ export function partitionThreadList<T extends PartitionableThread>(
   }
 
   placePinnedGroups(pinned, active);
-  const pinnedThreads = adjacentGroupMembers(
+  const orderedPinned = adjacentGroupMembers(
     input.sortSections?.pinned(pinned) ?? sortPinnedThreadsByOrderKey(pinned),
   );
   // Project folders show flat rows, so hidden groups must not change send order.
-  const activeThreads = input.sortActiveBySend
+  const orderedActive = input.sortActiveBySend
     ? sortWorkingThreadsBySend(active)
     : adjacentGroupMembers(
         workingShelfEnabled
@@ -300,6 +318,18 @@ export function partitionThreadList<T extends PartitionableThread>(
               sortActiveThreadsByOrderKey(active, undefined, visibleThreads)),
         true,
       );
+  // Taken out after the sort, so a Done thread still holds its group's place.
+  const doneThreads = sortDoneThreads(
+    [...orderedPinned, ...orderedActive].filter(
+      (thread) => isThreadDone(thread, { now: input.now }) && !checkWorking(thread),
+    ),
+    input.inboxReturnAt,
+  );
+  const done = new Set(doneThreads);
+  const withoutDone = (threads: readonly T[]) =>
+    done.size === 0 ? threads : threads.filter((thread) => !done.has(thread));
+  const pinnedThreads = withoutDone(orderedPinned);
+  const activeThreads = withoutDone(orderedActive);
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);
   const snoozedByWake = sortSnoozedThreads(snoozed);
   const snoozedThreads = adjacentGroupMembers(snoozedByWake, true);
@@ -311,12 +341,14 @@ export function partitionThreadList<T extends PartitionableThread>(
 
   return {
     visibleThreads,
+    doneThreads,
     pinnedThreads,
     activeThreads,
     workingThreads,
     snoozedThreads,
     settledThreads,
     searchableThreads: [
+      ...doneThreads,
       ...pinnedThreads,
       ...activeThreads,
       ...workingThreads,
@@ -327,8 +359,25 @@ export function partitionThreadList<T extends PartitionableThread>(
   };
 }
 
+/** Background work can end after its run did, so the return this client saw also counts. */
+function sortDoneThreads<T extends PartitionableThread>(
+  threads: readonly T[],
+  returnedAt: ((thread: T) => number | undefined) | undefined,
+): T[] {
+  const doneAt = new Map(
+    threads.map((thread) => [
+      thread,
+      Math.max(
+        toSortableTimestamp(thread.latestRun?.completedAt ?? undefined) ?? 0,
+        returnedAt?.(thread) ?? 0,
+      ),
+    ]),
+  );
+  return [...threads].sort((left, right) => doneAt.get(right)! - doneAt.get(left)!);
+}
+
 function pushToSection<T>(
-  section: ThreadListSection,
+  section: ThreadListHomeSection,
   thread: T,
   pinned: T[],
   active: T[],
