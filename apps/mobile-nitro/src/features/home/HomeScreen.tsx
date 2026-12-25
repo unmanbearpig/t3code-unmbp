@@ -773,7 +773,24 @@ function ChatsContent() {
     projectOptions,
     saveFilters,
   ]);
-  const listChips: ReadonlyArray<FilterGroup | ChipButton> = chipGroups;
+  const { doneThreadsFirst } = preferences;
+  const doneThreadsFirstLabel = m(msg("Done threads first"));
+  const toggleDoneThreadsFirst = useCallback(
+    () => void savePreferences({ doneThreadsFirst: !readPreferences().doneThreadsFirst }),
+    [],
+  );
+  const listChips = useMemo(
+    (): ReadonlyArray<FilterGroup | ChipButton> => [
+      ...chipGroups,
+      {
+        id: "done-threads-first",
+        label: doneThreadsFirstLabel,
+        active: doneThreadsFirst,
+        onPress: toggleDoneThreadsFirst,
+      },
+    ],
+    [chipGroups, doneThreadsFirst, doneThreadsFirstLabel, toggleDoneThreadsFirst],
+  );
 
   const searchEnvironmentIds =
     environmentFilter === "all"
@@ -955,6 +972,7 @@ function ChatsContent() {
         settledLimit: settledVisibleCount,
         now: layoutTime,
         workingShelfEnabled,
+        doneThreadsFirst,
         workingShelfExpanded,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
@@ -979,6 +997,7 @@ function ChatsContent() {
       settledVisibleCount,
       layoutTime,
       workingShelfEnabled,
+      doneThreadsFirst,
       workingShelfExpanded,
       projectFolders,
       inbox,
@@ -1185,9 +1204,18 @@ function ChatsContent() {
       : listChips;
     return {
       rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChipsKey: `${chipsKey}:done=${doneThreadsFirst}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    listChips,
+    chipsKey,
+    doneThreadsFirst,
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectDisplayNameByKey = useMemo(
     () => homeProjectDisplayNamesByKey(projects, projectScopes),
@@ -1653,7 +1681,25 @@ function ChatsContent() {
     changeQuery(text);
   };
   // Android keeps Environment and Project in this menu; iOS shows them as chips above the list.
-  const headerFilterGroups = Platform.OS === "android" && environmentCount > 0 ? chipGroups : [];
+  const doneThreadsFirstFilter: FilterGroup = {
+    items: [
+      {
+        id: "done-threads-first",
+        title: doneThreadsFirstLabel,
+        group: "",
+        on: doneThreadsFirst,
+      },
+    ],
+    select: (id) => {
+      if (id !== "done-threads-first") return false;
+      toggleDoneThreadsFirst();
+      return true;
+    },
+  };
+  const headerFilterGroups =
+    Platform.OS === "android" && environmentCount > 0
+      ? [doneThreadsFirstFilter, ...chipGroups]
+      : [];
   const searchHistory = preferences.threadSearchHistory;
   const showSearchRecents = searchOpen && query === "" && searchHistory.length > 0;
   const openEnvironments = () =>

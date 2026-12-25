@@ -474,6 +474,8 @@ export function HomeScreen(props: HomeScreenProps) {
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
+    doneThreadsFirst,
+    toggleDoneThreadsFirst,
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
@@ -548,6 +550,7 @@ export function HomeScreen(props: HomeScreenProps) {
     pendingOrder,
     shelfPreferencesLoaded,
     workingShelfEnabled,
+    doneThreadsFirst,
     workingShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
@@ -1045,6 +1048,8 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
+          doneThreadsFirst={doneThreadsFirst}
+          onToggleDoneThreadsFirst={toggleDoneThreadsFirst}
           selectionActive={selectionMode}
           onToggleSelectionMode={
             visibleThreads.length > 0 || selectionMode

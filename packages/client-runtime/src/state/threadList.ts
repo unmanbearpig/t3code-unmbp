@@ -226,6 +226,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   /** Settled threads with queued offline outbox messages stay out of Settled. */
   readonly queuedThreadKeys?: ReadonlySet<string> | undefined;
   readonly workingShelfEnabled?: boolean | undefined;
+  /** False leaves Done threads in their own sections. */
+  readonly doneThreadsFirst?: boolean | undefined;
   /** Boring mode: sort active threads by user's latest message instead of order key. */
   readonly sortActiveBySend?: boolean | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
@@ -320,9 +322,11 @@ export function partitionThreadList<T extends PartitionableThread>(
       );
   // Taken out after the sort, so a Done thread still holds its group's place.
   const doneThreads = sortDoneThreads(
-    [...orderedPinned, ...orderedActive].filter(
-      (thread) => isThreadDone(thread, { now: input.now }) && !checkWorking(thread),
-    ),
+    input.doneThreadsFirst === false
+      ? []
+      : [...orderedPinned, ...orderedActive].filter(
+          (thread) => isThreadDone(thread, { now: input.now }) && !checkWorking(thread),
+        ),
     input.inboxReturnAt,
   );
   const done = new Set(doneThreads);

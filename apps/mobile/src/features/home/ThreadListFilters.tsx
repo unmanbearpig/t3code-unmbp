@@ -17,6 +17,8 @@ export function ThreadListFilters(props: {
   readonly selectedProjectKey: string | null;
   readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
   readonly onProjectChange: (projectKey: string | null) => void;
+  readonly doneThreadsFirst: boolean;
+  readonly onToggleDoneThreadsFirst: () => void;
   readonly selectionActive?: boolean;
   readonly onToggleSelectionMode?: () => void;
   /** List padding the scroller bleeds through so pills start where row content does. */
@@ -107,6 +109,13 @@ export function ThreadListFilters(props: {
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />
         </Pressable>
       ) : null}
+      <Chip
+        label={gt`Done threads first`}
+        selected={props.doneThreadsFirst}
+        glass
+        colorScheme={themeAppearance}
+        onPress={props.onToggleDoneThreadsFirst}
+      />
       {props.onToggleSelectionMode ? (
         <Chip
           label={gt({ context: "verb, enters multi-select mode for threads" })`Select`}
