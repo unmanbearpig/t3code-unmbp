@@ -38,7 +38,7 @@ function harness(
     readonly env?: NodeJS.ProcessEnv;
     readonly descriptorId?: string;
     readonly malformedDescriptor?: boolean;
-    readonly missingCommand?: boolean;
+    readonly installed?: ReadonlyArray<string>;
   } = {},
 ) {
   const requests: string[] = [];
@@ -107,7 +107,7 @@ function harness(
           },
         ),
         Layer.succeed(SpawnExecutableResolution, (command) =>
-          options.missingCommand ? undefined : `/gui/bin/${command}`,
+          options.installed?.includes(command) === false ? undefined : `/gui/bin/${command}`,
         ),
       ),
     ),
@@ -264,7 +264,10 @@ describe("desktop terminal launching", () => {
         assert.equal(h.unrefs(), 2);
         for (const command of h.spawned) {
           assert.equal(command.command, `/gui/bin/${terminal.command}`);
-          assert.deepEqual(command.args, [terminal.directoryFlag, cwd]);
+          assert.deepEqual(
+            command.args,
+            terminal.directoryFlag === null ? [] : [terminal.directoryFlag, cwd],
+          );
           assert.equal(command.options.cwd, cwd);
           assert.equal(command.options.detached, true);
           assert.equal(command.options.extendEnv, false);
@@ -275,7 +278,41 @@ describe("desktop terminal launching", () => {
     },
   );
 
-  it.effect("refuses foot without Wayland and on unsupported platforms", () => {
+  it.effect("opens another installed terminal when foot has no Wayland session", () => {
+    const h = harness({ env: { DISPLAY: ":0" }, installed: ["foot", "st", "xterm"] });
+    return Effect.gen(function* () {
+      const terminal = yield* DesktopExternalTerminal.DesktopExternalTerminal;
+      const cwd = NodeOS.homedir();
+      assert.isTrue(yield* terminal.launch({ ...target, cwd, terminal: "foot" }));
+      assert.equal(h.spawned[0]?.command, "/gui/bin/st");
+      assert.equal(h.spawned[0]?.options.cwd, cwd);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.effect("opens another computer's directory over SSH", () => {
+    const h = harness();
+    return Effect.gen(function* () {
+      const terminal = yield* DesktopExternalTerminal.DesktopExternalTerminal;
+      assert.isTrue(
+        yield* terminal.launch({
+          environmentId,
+          candidateUrls: ["http://192.168.1.99:3773"],
+          cwd: "/srv/it's here",
+          terminal: "foot",
+          ssh: { host: "server", username: "me" },
+        }),
+      );
+      const command = h.spawned[0];
+      assert.equal(command?.args[0], "-e");
+      assert.deepEqual(command?.args.slice(-2), [
+        "me@server",
+        `cd '/srv/it'\\''s here'; exec "$SHELL" -l`,
+      ]);
+      assert.isUndefined(command?.options.cwd);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.effect("refuses to launch without a display and on unsupported platforms", () => {
     const check = (h: ReturnType<typeof harness>, reason: string) =>
       Effect.gen(function* () {
         const terminal = yield* DesktopExternalTerminal.DesktopExternalTerminal;
@@ -286,15 +323,14 @@ describe("desktop terminal launching", () => {
         assert.isEmpty(h.spawned);
       }).pipe(Effect.provide(h.layer));
     return Effect.all([
-      check(harness({ env: { DISPLAY: ":0" } }), "display-unavailable"),
-      check(harness({ platform: "darwin" }), "unsupported-platform"),
+      check(harness({ env: {} }), "display-unavailable"),
       check(harness({ platform: "win32" }), "unsupported-platform"),
     ]);
   });
 
   it.effect("reports invalid directories and missing terminal executables", () => {
     return Effect.gen(function* () {
-      const h = harness({ missingCommand: true });
+      const h = harness({ installed: [] });
       const path = yield* Path.Path;
       const root = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
         directory: path.join(NodeOS.homedir(), "codex-tmp"),

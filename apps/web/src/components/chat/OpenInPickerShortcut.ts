@@ -7,6 +7,7 @@ import { useEffect } from "react";
 
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
+import { useExternalTerminalAt, usePreferTerminal } from "../../hooks/useExternalTerminal";
 import { isOpenFavoriteEditorShortcut } from "../../keybindings";
 
 import { announce } from "../../lib/announce";
@@ -64,12 +65,18 @@ export function useOpenFavoriteEditorShortcut({
   const [preferredEditor] = usePreferredEditor(
     remote.mode === "local-exec" ? availableEditors : remoteCapableEditors,
   );
+  const { available: terminalAvailable, open: openTerminal } = useExternalTerminalAt(
+    environmentId,
+    openInCwd,
+  );
+  const [preferTerminal] = usePreferTerminal();
+  const opensTerminal = terminalAvailable && preferTerminal;
   // Each chat opens its own checkout, so it hears the chord in the window that shows it only.
   const view = useOwnerWindow();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a window keydown listener for the open-in-editor shortcut while enabled
   useEffect(() => {
-    if (!enabled || remote.mode === "remote-unavailable") return;
+    if (!enabled || (remote.mode === "remote-unavailable" && !opensTerminal)) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (
         event.repeat ||
@@ -77,6 +84,11 @@ export function useOpenFavoriteEditorShortcut({
         !isOpenFavoriteEditorShortcut(event, keybindings)
       )
         return;
+      if (opensTerminal) {
+        event.preventDefault();
+        void openTerminal();
+        return;
+      }
       if (!openInCwd || !preferredEditor) return;
 
       event.preventDefault();
@@ -113,6 +125,8 @@ export function useOpenFavoriteEditorShortcut({
     keybindings,
     openInCwd,
     openInEditorMutation,
+    openTerminal,
+    opensTerminal,
     preferredEditor,
     remote,
   ]);

@@ -54,6 +54,7 @@ vi.mock("../state/entities", () => ({
 vi.mock("../state/presentation", () => ({
   useEnvironmentPresentation: () => ({ presentation: state.presentation }),
 }));
+vi.mock("../remoteOpen", () => ({ useRemoteOpenState: () => ({ mode: "local-exec" }) }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "local" }));
 vi.mock("../state/session", () => ({ useEnvironmentScope: () => false }));
 vi.mock("../hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));

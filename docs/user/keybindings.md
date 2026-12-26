@@ -130,7 +130,7 @@ Join modifiers and keys with `+` (`mod`, `cmd`/`meta`, `ctrl`/`control`, `alt`/`
 
 ### When conditions
 
-Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isMac`, `isWeb`, `isDesktop`, `externalTerminalAvailable` (desktop has verified the current project's environment runs on this computer). Unknown keys evaluate to `false`.
+Available context keys: `terminalFocus`, `terminalOpen`, `previewFocus`, `previewOpen`, `rightPanelOpen`, `modelPickerOpen`, `usagePageOpen`, `composerFocus`, `draftThreadRoute`, `turnRunning`, `composerEmpty`, `editableFocus`, `isMac`, `isWeb`, `isDesktop`, `externalTerminalAvailable` (desktop can open the current project in a terminal, on this computer or over SSH). Unknown keys evaluate to `false`.
 
 Combine with `!`, `&&`, `||`, and parentheses:
 
@@ -160,7 +160,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 
 ## Reserved and platform shortcuts
 
-- `Ctrl+Shift+N` (desktop) opens your selected external terminal (foot, kitty, or Alacritty, chosen in **Settings → General → External terminal**) in its own window, in the thread's worktree when one is selected. It works when the environment runs on this computer, including over LAN, Tailscale, or T3 Connect; it does nothing for environments on other computers or in web and mobile clients. Install the terminal first. Rebind under **Terminal: Open External Window**.
+- `Ctrl+Shift+N` (desktop) opens your selected external terminal (foot, kitty, Alacritty, nsst, st, or xterm, chosen in **Settings → General → External terminal**; if it cannot run here, another installed one opens) in its own window, in the thread's worktree when one is selected. Environments on other computers open over SSH, which needs your key there. **Open in** in the thread details panel uses the same terminal until you choose an editor from its menu. Web and mobile clients cannot open it. Rebind under **Terminal: Open External Window**.
 - `mod+w` (desktop) closes the focused terminal, the selected range of right-panel tabs, or the active tab if there is no range. On web, browsers intercept `mod+w`. Rebind `rightPanel.close` and `terminal.close` to a shortcut such as `alt+w`.
 - `mod+shift+t`: Reopens the last closed panel tab (files, diffs, PRs, browsers, devices) in order. Browser tabs reopen as fresh sessions. Rebind on web if your browser intercepts it.
 - Keep `!terminalFocus` when remapping shortcuts that shouldn't intercept terminal input. `sidebar.toggle` ignores `Ctrl+B` inside terminals so `tmux` keeps its prefix (`Cmd+B` still works on macOS).

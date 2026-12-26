@@ -1,13 +1,19 @@
 /* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { externalTerminalCandidateUrls } from "../lib/externalTerminal";
+import { useRemoteOpenState } from "../remoteOpen";
 import { useProjects } from "../state/entities";
 import { useEnvironmentPresentation } from "../state/presentation";
 import { useHandleNewThread } from "./useHandleNewThread";
+import { useLocalStorage } from "./useLocalStorage";
 import { useClientSettings } from "./useSettings";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+
+const PREFER_TERMINAL_KEY = "t3code:open-in-terminal";
 
 export function useExternalTerminal() {
   const { activeDraftThread, activeThread } = useHandleNewThread();
@@ -20,6 +26,17 @@ export function useExternalTerminal() {
   const cwd = project
     ? (activeThread?.worktreePath ?? activeDraftThread?.worktreePath ?? project.workspaceRoot)
     : null;
+  return useExternalTerminalAt(environmentId, cwd);
+}
+
+/** Whether Open actions use the terminal; choosing an editor in the Open menu turns it off. */
+export function usePreferTerminal() {
+  return useLocalStorage(PREFER_TERMINAL_KEY, true, Schema.Boolean);
+}
+
+/** Opens a directory in a terminal window on this computer, over SSH when it is on another one. */
+export function useExternalTerminalAt(environmentId: EnvironmentId | null, cwd: string | null) {
+  const remote = useRemoteOpenState(environmentId);
   const { presentation } = useEnvironmentPresentation(environmentId);
   const connectionTarget = presentation?.entry.target ?? null;
   const profile = presentation ? Option.getOrNull(presentation.entry.profile) : null;
@@ -65,10 +82,11 @@ export function useExternalTerminal() {
 
   const available =
     cwd !== null &&
+    target !== null &&
     probe !== undefined &&
     launch !== undefined &&
-    locality?.key === targetKey &&
-    locality?.available === true;
+    (remote.mode === "remote-links" ||
+      (locality?.key === targetKey && locality?.available === true));
 
   const reportError = (error: unknown) => {
     toastManager.add(
@@ -79,13 +97,23 @@ export function useExternalTerminal() {
       }),
     );
   };
-  const open = async () => {
-    if (!available || target === null || cwd === null || launch === undefined) return;
+  const open = async (): Promise<boolean> => {
+    if (!available || target === null || cwd === null || launch === undefined) return false;
     try {
-      const result = await launch({ ...target, cwd, terminal });
+      const { host, username } = remote.mode === "remote-links" ? remote.host : {};
+      const result = await launch({
+        ...target,
+        cwd,
+        terminal,
+        ...(host === undefined
+          ? {}
+          : { ssh: { host, ...(username === undefined ? {} : { username }) } }),
+      });
       if (result.error) reportError(new Error(result.error));
+      return result.opened;
     } catch (error) {
       reportError(error);
+      return false;
     }
   };
 

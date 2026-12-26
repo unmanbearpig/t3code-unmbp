@@ -10,6 +10,10 @@ export const EXTERNAL_TERMINALS = [
     command: "alacritty",
     directoryFlag: "--working-directory",
   },
+  // These have no directory flag; they start in the directory they are spawned in.
+  { id: "nsst", label: "nsst", command: "nsst", directoryFlag: null },
+  { id: "st", label: "st", command: "st", directoryFlag: null },
+  { id: "xterm", label: "xterm", command: "xterm", directoryFlag: null },
 ] as const;
 
 export const ExternalTerminalId = Schema.Literals(
@@ -29,9 +33,16 @@ export const DesktopTerminalTarget = Schema.Struct({
 });
 export type DesktopTerminalTarget = typeof DesktopTerminalTarget.Type;
 
+const TerminalSshDestination = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  username: Schema.optionalKey(TrimmedNonEmptyString),
+});
+
 export const DesktopTerminalLaunchInput = Schema.Struct({
   ...DesktopTerminalTarget.fields,
   ...LaunchTerminalInput.fields,
+  /** Reaches the directory when the environment is on another computer. */
+  ssh: Schema.optionalKey(TerminalSshDestination),
 });
 export type DesktopTerminalLaunchInput = typeof DesktopTerminalLaunchInput.Type;
 

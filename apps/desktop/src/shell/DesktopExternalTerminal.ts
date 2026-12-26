@@ -37,6 +37,22 @@ class TerminalAddressError extends Schema.TaggedError<TerminalAddressError>()(
 
 const normalizeAddress = (address: string) => address.replace(/^::ffff:/, "");
 
+// ssh exits 255 on its own failures; without the pause the window closes before the error is read.
+const SSH_SCRIPT =
+  'ssh -t -- "$1" "$2"; if [ $? -eq 255 ]; then printf "Press Enter to close. "; read -r _; fi';
+
+const sshShellCommand = (
+  { host, username }: NonNullable<DesktopTerminalLaunchInput["ssh"]>,
+  cwd: string,
+): ReadonlyArray<string> => [
+  "sh",
+  "-c",
+  SSH_SCRIPT,
+  "sh",
+  username === undefined ? host : `${username}@${host}`,
+  `cd '${cwd.replaceAll("'", `'\\''`)}'; exec "$SHELL" -l`,
+];
+
 /** @public */
 export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
@@ -92,46 +108,60 @@ export const make = Effect.gen(function* () {
   const launch = Effect.fn("desktop.externalTerminal.launch")(function* (
     input: DesktopTerminalLaunchInput,
   ) {
-    if (!(yield* isLocalEnvironment(input))) return false;
+    const isLocal = yield* isLocalEnvironment(input);
+    if (!isLocal && input.ssh === undefined) return false;
     const platform = yield* HostProcess.Platform;
-    if (platform !== "linux" && (platform !== "darwin" || input.terminal === "foot")) {
+    if (platform !== "linux" && platform !== "darwin") {
       return yield* new ExternalTerminalLaunchError({ ...input, reason: "unsupported-platform" });
     }
     const env = yield* HostProcess.Environment;
-    if (
-      platform === "linux" &&
-      (input.terminal === "foot"
-        ? !env.WAYLAND_DISPLAY?.trim()
-        : !env.WAYLAND_DISPLAY?.trim() && !env.DISPLAY?.trim())
-    ) {
+    const hasWayland = Boolean(env.WAYLAND_DISPLAY?.trim());
+    if (platform === "linux" && !hasWayland && !env.DISPLAY?.trim()) {
       return yield* new ExternalTerminalLaunchError({ ...input, reason: "display-unavailable" });
     }
-    const info = yield* fileSystem
-      .stat(input.cwd)
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new ExternalTerminalLaunchError({ ...input, reason: "invalid-directory", cause }),
-        ),
-      );
-    if (!path.isAbsolute(input.cwd) || info.type !== "Directory") {
-      return yield* new ExternalTerminalLaunchError({ ...input, reason: "invalid-directory" });
+    if (isLocal) {
+      const info = yield* fileSystem
+        .stat(input.cwd)
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ExternalTerminalLaunchError({ ...input, reason: "invalid-directory", cause }),
+          ),
+        );
+      if (!path.isAbsolute(input.cwd) || info.type !== "Directory") {
+        return yield* new ExternalTerminalLaunchError({ ...input, reason: "invalid-directory" });
+      }
     }
-    const terminal = EXTERNAL_TERMINALS.find((candidate) => candidate.id === input.terminal);
-    if (terminal === undefined) {
-      return yield* new ExternalTerminalLaunchError({ ...input, reason: "unsupported-platform" });
-    }
-    const resolveExecutable = yield* SpawnExecutableResolution;
-    const executable = yield* Effect.promise(async () =>
-      resolveExecutable(terminal.command, platform, env),
+
+    // The chosen terminal may not run in this session (foot under X11), so the others follow it.
+    const candidates = EXTERNAL_TERMINALS.filter((candidate) =>
+      platform === "darwin"
+        ? candidate.id === "kitty" || candidate.id === "alacritty"
+        : hasWayland || candidate.id !== "foot",
+    ).toSorted(
+      (left, right) => Number(right.id === input.terminal) - Number(left.id === input.terminal),
     );
-    if (executable === undefined) {
+    const resolveExecutable = yield* SpawnExecutableResolution;
+    const resolved = yield* Effect.promise(async () => {
+      for (const { command, directoryFlag } of candidates) {
+        const executable = await resolveExecutable(command, platform, env);
+        if (executable !== undefined) return { executable, directoryFlag };
+      }
+    });
+    if (resolved === undefined) {
       return yield* new ExternalTerminalLaunchError({ ...input, reason: "command-not-found" });
     }
+    const { executable, directoryFlag } = resolved;
+    const args =
+      isLocal || input.ssh === undefined
+        ? directoryFlag === null
+          ? []
+          : [directoryFlag, input.cwd]
+        : ["-e", ...sshShellCommand(input.ssh, input.cwd)];
     yield* spawner
       .spawn(
-        ChildProcess.make(executable, [terminal.directoryFlag, input.cwd], {
-          cwd: input.cwd,
+        ChildProcess.make(executable, args, {
+          ...(isLocal ? { cwd: input.cwd } : {}),
           env,
           extendEnv: false,
           detached: true,

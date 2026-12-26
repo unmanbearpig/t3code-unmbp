@@ -2039,11 +2039,23 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:open-external-terminal",
-      searchTerms: ["terminal", "foot", "kitty", "alacritty", "shell", "window"],
+      searchTerms: [
+        "terminal",
+        "foot",
+        "kitty",
+        "alacritty",
+        "nsst",
+        "st",
+        "xterm",
+        "shell",
+        "window",
+      ],
       title: "Open external terminal",
       icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "terminal.openExternal",
-      run: externalTerminal.open,
+      run: async () => {
+        await externalTerminal.open();
+      },
     });
   }
   actionItems.push({

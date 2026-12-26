@@ -8,6 +8,7 @@ import { useLayoutEffect } from "react";
 import { act, render } from "../../test/render";
 import { expect, it, vi } from "vite-plus/test";
 
+import type { RemoteOpenState } from "../remoteOpen";
 import { useExternalTerminal } from "./useExternalTerminal";
 
 const state = vi.hoisted(() => ({
@@ -27,12 +28,14 @@ const state = vi.hoisted(() => ({
     },
     serverConfig: undefined,
   },
+  remote: { mode: "local-exec" } as RemoteOpenState,
   toast: vi.fn(),
 }));
 
 vi.mock("./useHandleNewThread", () => ({
   useHandleNewThread: () => ({ activeThread: state.activeThread, activeDraftThread: null }),
 }));
+vi.mock("../remoteOpen", () => ({ useRemoteOpenState: () => state.remote }));
 vi.mock("../state/entities", () => ({
   useProjects: () => [
     { environmentId: "local", id: "project", workspaceRoot: "/project" },
@@ -72,6 +75,7 @@ function setup() {
   probe.mockReset().mockResolvedValue(true);
   launch.mockReset().mockResolvedValue({ opened: true });
   state.toast.mockClear();
+  state.remote = { mode: "local-exec" };
   state.activeThread = {
     environmentId: "local",
     projectId: "project",
@@ -114,6 +118,21 @@ it("does not launch for a remote thread with the same project path", async () =>
   expect(context.value.available).toBe(false);
   await context.value.open();
   expect(launch).not.toHaveBeenCalled();
+});
+
+it("passes the SSH route for a thread on another computer", async () => {
+  using context = setup();
+  probe.mockResolvedValue(false);
+  state.activeThread.environmentId = "remote";
+  state.remote = {
+    mode: "remote-links",
+    host: { kind: "tailscale", host: "server", username: "me" },
+  };
+  await using _screen = await render(<Probe onChange={context.onChange} />);
+  expect(await context.value.open()).toBe(true);
+  expect(launch).toHaveBeenCalledWith(
+    expect.objectContaining({ ssh: { host: "server", username: "me" } }),
+  );
 });
 
 it("stops using the previous environment while a new locality check is pending", async () => {
