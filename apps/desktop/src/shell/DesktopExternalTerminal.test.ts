@@ -289,7 +289,7 @@ describe("desktop terminal launching", () => {
     }).pipe(Effect.provide(h.layer));
   });
 
-  it.effect("opens another computer's directory over SSH", () => {
+  it.effect("opens another computer's directory over mosh or SSH", () => {
     const h = harness();
     return Effect.gen(function* () {
       const terminal = yield* DesktopExternalTerminal.DesktopExternalTerminal;

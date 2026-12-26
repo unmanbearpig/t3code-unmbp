@@ -2731,7 +2731,7 @@ export function MaintenanceSettingsPanel() {
         {isElectron ? (
           <SettingsRow
             {...setting("external-terminal")}
-            description="Opens the current project or worktree in a terminal window on this computer, over SSH for remote projects. If this one cannot run here, another installed terminal opens."
+            description="Opens the current project or worktree in a terminal window on this computer, over mosh or SSH for remote projects. If this one cannot run here, another installed terminal opens."
             control={
               <Select
                 value={settings.externalTerminal}

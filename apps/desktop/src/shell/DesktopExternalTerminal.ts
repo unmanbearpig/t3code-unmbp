@@ -37,17 +37,19 @@ class TerminalAddressError extends Schema.TaggedError<TerminalAddressError>()(
 
 const normalizeAddress = (address: string) => address.replace(/^::ffff:/, "");
 
-// ssh exits 255 on its own failures; without the pause the window closes before the error is read.
-const SSH_SCRIPT =
-  'ssh -t -- "$1" "$2"; if [ $? -eq 255 ]; then printf "Press Enter to close. "; read -r _; fi';
+// mosh exits 0 after any session it established, so a failure means it is missing on either side or
+// its UDP ports are blocked. ssh exits 255 on its own failures; without the pause the window closes
+// before the error is read.
+const REMOTE_SHELL_SCRIPT =
+  'if command -v mosh >/dev/null && mosh -- "$1" sh -c "$2"; then exit; fi; ssh -t -- "$1" "$2"; if [ $? -eq 255 ]; then printf "Press Enter to close. "; read -r _; fi';
 
-const sshShellCommand = (
+const remoteShellCommand = (
   { host, username }: NonNullable<DesktopTerminalLaunchInput["ssh"]>,
   cwd: string,
 ): ReadonlyArray<string> => [
   "sh",
   "-c",
-  SSH_SCRIPT,
+  REMOTE_SHELL_SCRIPT,
   "sh",
   username === undefined ? host : `${username}@${host}`,
   `cd '${cwd.replaceAll("'", `'\\''`)}'; exec "$SHELL" -l`,
@@ -157,7 +159,7 @@ export const make = Effect.gen(function* () {
         ? directoryFlag === null
           ? []
           : [directoryFlag, input.cwd]
-        : ["-e", ...sshShellCommand(input.ssh, input.cwd)];
+        : ["-e", ...remoteShellCommand(input.ssh, input.cwd)];
     yield* spawner
       .spawn(
         ChildProcess.make(executable, args, {
