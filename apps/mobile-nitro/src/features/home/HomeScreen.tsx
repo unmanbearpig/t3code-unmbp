@@ -202,7 +202,7 @@ import {
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-type ShelfKind = "working" | "snoozed" | "settled";
+type ShelfKind = "done" | "working" | "snoozed" | "settled";
 
 const SELECTION_DISMISS_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "back",
@@ -262,6 +262,7 @@ type Rows = {
 const LIST_END_GAP = 16;
 
 const SHELF_PREFERENCE = {
+  done: "threadListDoneShelfExpanded",
   working: "threadListWorkingShelfExpanded",
   snoozed: "threadListSnoozedShelfExpanded",
   settled: "threadListSettledShelfExpanded",
@@ -915,6 +916,7 @@ function ChatsContent() {
     layoutTime,
   ]);
   const {
+    threadListDoneShelfExpanded: doneShelfExpanded,
     threadListWorkingShelfExpanded: workingShelfExpanded,
     threadListSnoozedShelfExpanded: snoozedShelfExpanded,
     threadListSettledShelfExpanded: settledShelfExpanded,
@@ -973,6 +975,7 @@ function ChatsContent() {
         now: layoutTime,
         workingShelfEnabled,
         doneThreadsFirst,
+        doneShelfExpanded,
         workingShelfExpanded,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
@@ -998,6 +1001,7 @@ function ChatsContent() {
       layoutTime,
       workingShelfEnabled,
       doneThreadsFirst,
+      doneShelfExpanded,
       workingShelfExpanded,
       projectFolders,
       inbox,
@@ -1033,6 +1037,8 @@ function ChatsContent() {
         items: layout.items,
         pendingTasks,
         projectFolders: layout.projectFolders,
+        doneCount: layout.doneCount,
+        doneShelfExpanded,
         workingCount: layout.workingCount,
         workingShelfExpanded,
         workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
@@ -1050,6 +1056,7 @@ function ChatsContent() {
     [
       layout,
       pendingTasks,
+      doneShelfExpanded,
       workingShelfExpanded,
       snoozedShelfExpanded,
       settledShelfExpanded,
@@ -1574,11 +1581,13 @@ function ChatsContent() {
         });
       } else {
         const kind: ShelfKind =
-          entry.type === "list-working-shelf"
-            ? "working"
-            : entry.type === "list-snoozed-shelf"
-              ? "snoozed"
-              : "settled";
+          entry.type === "list-done-shelf"
+            ? "done"
+            : entry.type === "list-working-shelf"
+              ? "working"
+              : entry.type === "list-snoozed-shelf"
+                ? "snoozed"
+                : "settled";
         listRows.push({
           type: "shelf",
           key: entry.key,
@@ -1612,7 +1621,7 @@ function ChatsContent() {
     }
     const next: ListItem<Rows>[] = [...chips, ...listRows];
     if (gap > 0) {
-      const firstShelf = next.findIndex((row) => row.type === "shelf");
+      const firstShelf = next.findIndex((row) => row.type === "shelf" && row.data.kind !== "done");
       if (firstShelf >= 0) {
         next.splice(firstShelf, 0, { type: "shelfGap", key: "shelf-gap", height: gap, data: null });
       }

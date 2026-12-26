@@ -278,6 +278,7 @@ const Preferences = Schema.Struct({
   /** When `threadRowLayout` last changed here or by an agent; only newer agent sets apply. */
   threadRowLayoutSetAt: Schema.String,
   connectionTracesEnabled: Schema.Boolean,
+  threadListDoneShelfExpanded: Schema.Boolean,
   threadListWorkingShelfExpanded: Schema.Boolean,
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
   /** Thread groups collapsed or expanded away from how their section starts. */
@@ -351,6 +352,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadRowLayout: {},
   threadRowLayoutSetAt: "",
   connectionTracesEnabled: true,
+  threadListDoneShelfExpanded: true,
   threadListWorkingShelfExpanded: false,
   threadListCollapsedProjectFolders: [],
   threadListToggledGroups: [],
@@ -553,6 +555,10 @@ export function decodePreferences(raw: string | undefined): Preferences {
     connectionTracesEnabled: boolOr(
       record.connectionTracesEnabled,
       DEFAULT_PREFERENCES.connectionTracesEnabled,
+    ),
+    threadListDoneShelfExpanded: boolOr(
+      record.threadListDoneShelfExpanded,
+      DEFAULT_PREFERENCES.threadListDoneShelfExpanded,
     ),
     threadListWorkingShelfExpanded: boolOr(
       record.threadListWorkingShelfExpanded,

@@ -424,6 +424,7 @@ const REVEAL_ROW_CLASS_NAME =
   "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground aria-disabled:cursor-default";
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
+const DONE_SHELF_EXPANDED_KEY = "t3code:sidebar:done-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
 const inboxReturns = createInboxReturnTracker();
@@ -585,6 +586,11 @@ function useSidebarThreads(input: {
     false,
     Schema.Boolean,
   );
+  const [doneShelfExpanded, setDoneShelfExpanded] = useLocalStorage(
+    DONE_SHELF_EXPANDED_KEY,
+    true,
+    Schema.Boolean,
+  );
   const [workingShelfExpanded, setWorkingShelfExpanded] = useLocalStorage(
     WORKING_SHELF_EXPANDED_KEY,
     false,
@@ -637,9 +643,11 @@ function useSidebarThreads(input: {
     visibleCount: settledVisibleCount,
   });
   const shelves = deriveThreadListShelves({
+    doneThreads,
     workingThreads,
     snoozedThreads,
     settledThreads,
+    doneShelfExpanded,
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
@@ -659,6 +667,7 @@ function useSidebarThreads(input: {
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
+    visibleDoneThreads,
   } = shelves;
   const projectFolders =
     folderGroups === null
@@ -688,7 +697,7 @@ function useSidebarThreads(input: {
           };
         });
   const orderedThreads = [
-    ...doneThreads,
+    ...visibleDoneThreads,
     ...pinnedThreads,
     ...(projectFolders === null
       ? activeThreads
@@ -737,6 +746,8 @@ function useSidebarThreads(input: {
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
     snoozedShelfExpanded,
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
+    doneShelfExpanded,
+    toggleDoneShelf: () => setDoneShelfExpanded((value) => !value),
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     projectFolders,
@@ -753,6 +764,7 @@ function useSidebarThreads(input: {
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
+    visibleDoneThreads,
     orderedThreadKeys: orderedThreads.map(threadShellKey),
     threadByKey: new Map(orderedThreads.map((thread) => [threadShellKey(thread), thread] as const)),
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
@@ -1515,6 +1527,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSettledShelf,
     snoozedShelfExpanded,
     toggleSnoozedShelf,
+    doneShelfExpanded,
+    toggleDoneShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
     projectFolders,
@@ -1523,6 +1537,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
+    visibleDoneThreads,
     orderedThreadKeys: allOrderedThreadKeys,
     threadByKey,
     settledThreadKeys,
@@ -1711,9 +1726,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const listedDraftIds = showThreadList ? draftIds : EMPTY_DRAFT_IDS;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
   const orderedRowKeys = [
-    ...orderedThreadKeys.slice(0, doneThreads.length),
+    ...orderedThreadKeys.slice(0, visibleDoneThreads.length),
     ...draftIdByRowKey.keys(),
-    ...orderedThreadKeys.slice(doneThreads.length),
+    ...orderedThreadKeys.slice(visibleDoneThreads.length),
   ];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
@@ -2588,10 +2603,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) {
       return [];
     }
-    const items: SidebarListItem[] = [
-      ...rowsOf(doneThreads, "done"),
-      { kind: "marker", marker: "pinned-header" },
-    ];
+    const items: SidebarListItem[] = [];
+    if (doneThreads.length > 0) {
+      items.push({ kind: "marker", marker: "done-header" });
+      items.push(...rowsOf(visibleDoneThreads, "done"));
+    }
+    items.push({ kind: "marker", marker: "pinned-header" });
     const pinnedRows = rowsOf(pinnedThreads, "pinned");
     items.push(...pinnedRows);
     items.push({ kind: "marker", marker: "pinned-divider" });
@@ -2660,6 +2677,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Cache on both fields so layout-key changes trigger the effect even when animate is unchanged.
   const listMotionPass = { layoutKey: listMotionLayoutKey, animate: listMotionAnimate };
   const shelfLayoutKey = [
+    doneShelfExpanded,
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
@@ -4149,9 +4167,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           navigationParent={
                             outline?.id ??
                             folderRow ??
-                            (section === "working" || section === "snoozed" || section === "settled"
-                              ? `shelf:${section}`
-                              : undefined)
+                            (section === "pinned" || section === "active"
+                              ? undefined
+                              : `shelf:${section}`)
                           }
                           variantAction={
                             section === "snoozed"
@@ -4396,6 +4414,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       switch (item.marker) {
+                        case "done-header":
+                          doneRows.push(
+                            <SidebarSectionHeader
+                              key="done-shelf-header"
+                              marker="done-header"
+                              label={gt({ context: "sidebar section" })`Done`}
+                              count={doneThreads.length}
+                              toggle={{
+                                expanded: doneShelfExpanded,
+                                onToggle: toggleDoneShelf,
+                              }}
+                            />,
+                          );
+                          break;
                         case "pinned-header":
                           items.push(
                             <SidebarDragBoundary
@@ -4505,6 +4537,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           break;
                       }
                     }
+                    if (doneRows.length > 0)
+                      doneRows.push(
+                        <li
+                          key="done-divider"
+                          aria-hidden
+                          className="mx-2.5 my-1.5 h-px list-none bg-sidebar-border/60"
+                        />,
+                      );
                     return [...doneRows, ...items];
                   })()}
                   {settledShelfExpanded && hiddenSettledCount > 0 ? (

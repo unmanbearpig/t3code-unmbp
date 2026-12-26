@@ -47,9 +47,9 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ### Done threads
 
-A thread marked **Done** has finished and you have not opened it since. Done threads list at the top, above drafts and pinned threads, with the latest to finish first. This includes threads from groups and project folders. When you open one, it goes back to its normal place. To bring a thread back to the top, choose **Mark unread** from its menu.
+A thread marked **Done** has finished and you have not opened it since. Done threads list in a **Done** section at the top, above drafts and pinned threads, with the latest to finish first. Select its heading to collapse or expand it. This includes threads from groups and project folders. When you open one, it goes back to its normal place. To bring a thread back to **Done**, choose **Mark unread** from its menu.
 
-To keep Done threads in their own sections, turn off **Done threads first**. On web and desktop it is in the **Projects** menu beside Search. On mobile it is in the thread list's filters. Each device keeps its own choice.
+To remove the **Done** section and leave these threads in their normal places, turn off **Done threads first**. On web and desktop it is in the **Projects** menu beside Search. On mobile it is in the thread list's filters. Each device keeps its own choice.
 
 While Done threads list first, a Done thread cannot be dragged to another section. Use its menu or hover controls to settle, snooze, or pin it. Snoozed and settled threads stay in their sections when they finish.
 

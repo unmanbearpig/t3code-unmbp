@@ -99,6 +99,7 @@ it("lists Done threads above everything else, latest first, until they are opene
         : row.type,
     ),
   ).toEqual([
+    "list-done-shelf",
     "done-grouped:pinned=false:reorder=false",
     "done:pinned=false:reorder=false",
     "done-pinned:pinned=true:reorder=false",
@@ -109,6 +110,25 @@ it("lists Done threads above everything else, latest first, until they are opene
     "woke:pinned=false:reorder=false",
     "list-settled-shelf",
     "done-settled:pinned=false:reorder=false",
+  ]);
+
+  const closed = buildThreadListItems({
+    threads,
+    environmentId: null,
+    searchQuery: "",
+    now: NOW,
+    doneShelfExpanded: false,
+    selectedThreadKey: `${working!.environmentId}:done`,
+  });
+  const closedRows = buildThreadListRowItems({
+    ...closed,
+    pendingTasks: [],
+    doneShelfExpanded: false,
+  });
+  expect(closedRows[0]).toMatchObject({ type: "list-done-shelf", count: 3, expanded: false });
+  expect(closedRows.slice(1, 3).map((row) => row.key)).toEqual([
+    `list-thread:${working!.environmentId}:done`,
+    `list-thread:${working!.environmentId}:opened`,
   ]);
 });
 

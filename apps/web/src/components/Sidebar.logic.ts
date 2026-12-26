@@ -217,6 +217,7 @@ export type SidebarSection = ThreadListSection;
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
 export type SidebarListMarker =
+  | "done-header"
   | "pinned-header"
   | "active-placeholder"
   | "settled-placeholder"
@@ -308,7 +309,9 @@ export function resolveSidebarDropTarget(
   overId: string,
 ): SidebarDropTarget | null {
   // Done rows sort by when they finished, so they neither move nor take a drop.
-  const items = listed.filter((item) => item.kind === "marker" || item.section !== "done");
+  const items = listed.filter((item) =>
+    item.kind === "marker" ? item.marker !== "done-header" : item.section !== "done",
+  );
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
   const active = items[activeIndex];

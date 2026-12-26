@@ -30,6 +30,10 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
+/** The Done section and the drafts below it hold still, so everything a drag moves starts here. */
+const firstMovable = (items: readonly SidebarListItem[]) =>
+  items.findIndex((item) => item.kind === "marker" && item.marker !== "done-header");
+
 const endsSection = (item: SidebarListItem) =>
   item.kind === "marker" && (item.marker === "pinned-divider" || isShelfHeader(item));
 
@@ -114,7 +118,7 @@ export function createSidebarCollisionDetection(
   const dividerId = sidebarMarkerId("pinned-divider");
   const divider = items?.findIndex((item) => sidebarListItemId(item) === dividerId) ?? -1;
   const shelf = items?.findIndex(isShelfHeader) ?? -1;
-  const firstPinned = items?.findIndex((item) => item.kind === "marker") ?? 0;
+  const firstPinned = items ? firstMovable(items) : 0;
   const shelfId = items && shelf >= 0 ? sidebarListItemId(items[shelf]!) : null;
   let previousY = activationY;
   let previousTop: number | undefined;
@@ -198,8 +202,7 @@ export function createSidebarSortingStrategy(input: {
   function project({ rects, activeIndex, overIndex }: Layout) {
     const active = items[activeIndex];
     const over = items[overIndex] ?? active;
-    // Done rows above the first marker hold still, and the drafts sit between the two.
-    const firstRect = rects[items.findIndex((item) => item.kind === "marker")];
+    const firstRect = rects[firstMovable(items)];
     if (!active || active.kind === "marker" || !over || !firstRect) return [];
     const target = resolveSidebarDropTarget(items, active.key, sidebarListItemId(over));
     if (!target) return [];
@@ -354,7 +357,9 @@ export function createSidebarSortingStrategy(input: {
           )
         : 0;
     const result = items.map((item) =>
-      item.kind !== "marker" && item.section === "done" ? stationary : hidden,
+      (item.kind === "marker" ? item.marker === "done-header" : item.section === "done")
+        ? stationary
+        : hidden,
     );
     let top = firstRect.top;
     for (const [projectedIndex, item] of projected.entries()) {

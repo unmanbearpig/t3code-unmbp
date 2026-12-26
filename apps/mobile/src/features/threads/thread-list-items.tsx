@@ -491,6 +491,19 @@ type ThreadListShelfHeaderProps = {
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
 
 const SHELF_COPY = {
+  done: {
+    label: msg({ context: "thread list section" })`Done`,
+    count: ({ count }: { count: number }) =>
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} done thread`,
+          other: part`${{ count }} done threads`,
+        },
+      )}`,
+    collapse: msg("Collapses the done threads."),
+    expand: msg("Expands the done threads."),
+  },
   working: {
     label: msg({ context: "thread list section" })`Working`,
     count: ({ count }: { count: number }) =>
@@ -572,6 +585,12 @@ function ThreadListShelfHeader(
     </Pressable>
   );
 }
+
+export const ThreadListDoneShelfHeader = memo(function ThreadListDoneShelfHeader(
+  props: ThreadListShelfHeaderProps,
+) {
+  return <ThreadListShelfHeader {...props} kind="done" />;
+});
 
 export const ThreadListWorkingShelfHeader = memo(function ThreadListWorkingShelfHeader(
   props: ThreadListShelfHeaderProps,
