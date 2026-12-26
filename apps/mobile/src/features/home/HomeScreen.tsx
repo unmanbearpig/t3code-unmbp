@@ -100,7 +100,7 @@ import {
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
-  ThreadListDoneShelfHeader,
+  ThreadListAttentionShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "../threads/thread-list-items";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
@@ -477,7 +477,7 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfEnabled,
     doneThreadsFirst,
     toggleDoneThreadsFirst,
-    doneShelfExpanded,
+    attentionShelfExpanded,
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
@@ -485,7 +485,7 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleThreadGroup,
     toggleSettledShelf,
     toggleSnoozedShelf,
-    toggleDoneShelf,
+    toggleAttentionShelf,
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
@@ -554,7 +554,7 @@ export function HomeScreen(props: HomeScreenProps) {
     shelfPreferencesLoaded,
     workingShelfEnabled,
     doneThreadsFirst,
-    doneShelfExpanded,
+    attentionShelfExpanded,
     workingShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
@@ -769,13 +769,13 @@ export function HomeScreen(props: HomeScreenProps) {
         pane: sidebarSurface ? "sidebar" : "screen",
       });
     }
-    if (item.type === "list-done-shelf") {
+    if (item.type === "list-attention-shelf") {
       return (
-        <ThreadListDoneShelfHeader
+        <ThreadListAttentionShelfHeader
           count={item.count}
           disabled={item.disabled}
           expanded={item.expanded}
-          onToggle={toggleDoneShelf}
+          onToggle={toggleAttentionShelf}
           pane={sidebarSurface ? "sidebar" : "screen"}
         />
       );

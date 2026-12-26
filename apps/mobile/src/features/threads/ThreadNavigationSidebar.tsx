@@ -105,7 +105,7 @@ import {
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
-  ThreadListDoneShelfHeader,
+  ThreadListAttentionShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "./thread-list-items";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
@@ -326,7 +326,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     workingShelfEnabled,
     doneThreadsFirst,
     toggleDoneThreadsFirst,
-    doneShelfExpanded,
+    attentionShelfExpanded,
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
@@ -334,7 +334,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     toggleThreadGroup,
     toggleSettledShelf,
     toggleSnoozedShelf,
-    toggleDoneShelf,
+    toggleAttentionShelf,
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
@@ -402,7 +402,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     shelfPreferencesLoaded,
     workingShelfEnabled,
     doneThreadsFirst,
-    doneShelfExpanded,
+    attentionShelfExpanded,
     workingShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
@@ -793,13 +793,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           onToggleShowAll: toggleProjectFolderShowAll,
           pane: "sidebar",
         });
-      case "list-done-shelf":
+      case "list-attention-shelf":
         return (
-          <ThreadListDoneShelfHeader
+          <ThreadListAttentionShelfHeader
             count={item.count}
             disabled={item.disabled}
             expanded={item.expanded}
-            onToggle={toggleDoneShelf}
+            onToggle={toggleAttentionShelf}
             pane="sidebar"
           />
         );

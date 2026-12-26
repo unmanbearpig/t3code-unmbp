@@ -217,7 +217,7 @@ export type SidebarSection = ThreadListSection;
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
 export type SidebarListMarker =
-  | "done-header"
+  | "attention-header"
   | "pinned-header"
   | "active-placeholder"
   | "settled-placeholder"
@@ -308,9 +308,9 @@ export function resolveSidebarDropTarget(
   activeKey: string,
   overId: string,
 ): SidebarDropTarget | null {
-  // Done rows sort by when they finished, so they neither move nor take a drop.
+  // Need attention rows have their own order, so they neither move nor take a drop.
   const items = listed.filter((item) =>
-    item.kind === "marker" ? item.marker !== "done-header" : item.section !== "done",
+    item.kind === "marker" ? item.marker !== "attention-header" : item.section !== "attention",
   );
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
@@ -1229,7 +1229,7 @@ export function groupSidebarThreadsByProject<
 
 export type SidebarTopStatusKind =
   | "approval"
-  | "done"
+  | "attention"
   | "failed"
   | "limited"
   | "input"

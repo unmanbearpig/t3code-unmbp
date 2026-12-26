@@ -61,12 +61,13 @@ it("keeps flat project-folder rows in send order when threads share a hidden gro
     ],
     now: NOW,
     sortActiveBySend: true,
+    doneThreadsFirst: false,
     isWorking: () => false,
   });
   expect(activeThreads.map((row) => row.id)).toEqual(["latest", "middle-grouped", "older-grouped"]);
 });
 
-it("lists Done threads above everything else, latest first, until they are opened", () => {
+it("lists threads that wait on the user, then Done threads, above everything else", () => {
   const groupA = { id: "group-a", name: "Alpha" };
   const finished = (id: string, completedAt: string, lastVisitedAt: string) => ({
     ...working!,
@@ -82,6 +83,8 @@ it("lists Done threads above everything else, latest first, until they are opene
     { ...finished("grouped", at(7), at(9)), group: groupA },
     finished("done", at(5), at(1)),
     { ...finished("done-settled", at(8), at(1)), settledOverride: "settled" as const },
+    { ...finished("asks-first", at(2), at(9)), hasPendingUserInput: true },
+    { ...finished("asks-grouped", at(3), at(9)), hasPendingApprovals: true, group: groupA },
     { ...finished("woke", at(8), at(1)), snoozedAt: at(1), snoozedUntil: at(9) },
   ];
   const layout = buildThreadListItems({ threads, environmentId: null, searchQuery: "", now: NOW });
@@ -99,7 +102,9 @@ it("lists Done threads above everything else, latest first, until they are opene
         : row.type,
     ),
   ).toEqual([
-    "list-done-shelf",
+    "list-attention-shelf",
+    "asks-grouped:pinned=false:reorder=false",
+    "asks-first:pinned=false:reorder=false",
     "done-grouped:pinned=false:reorder=false",
     "done:pinned=false:reorder=false",
     "done-pinned:pinned=true:reorder=false",
@@ -117,15 +122,15 @@ it("lists Done threads above everything else, latest first, until they are opene
     environmentId: null,
     searchQuery: "",
     now: NOW,
-    doneShelfExpanded: false,
+    attentionShelfExpanded: false,
     selectedThreadKey: `${working!.environmentId}:done`,
   });
   const closedRows = buildThreadListRowItems({
     ...closed,
     pendingTasks: [],
-    doneShelfExpanded: false,
+    attentionShelfExpanded: false,
   });
-  expect(closedRows[0]).toMatchObject({ type: "list-done-shelf", count: 3, expanded: false });
+  expect(closedRows[0]).toMatchObject({ type: "list-attention-shelf", count: 5, expanded: false });
   expect(closedRows.slice(1, 3).map((row) => row.key)).toEqual([
     `list-thread:${working!.environmentId}:done`,
     `list-thread:${working!.environmentId}:opened`,
@@ -168,6 +173,7 @@ describe("buildThreadListItems", () => {
       environmentId: null,
       searchQuery: "",
       now: NOW,
+      doneThreadsFirst: false,
       workingShelfEnabled: true,
       isWorking: (thread) => thread.id === working!.id,
       workingShelfExpanded: true,
@@ -250,6 +256,7 @@ describe("buildThreadListItems", () => {
       environmentId: active!.environmentId,
       searchQuery: "",
       now: NOW,
+      doneThreadsFirst: false,
       snoozedShelfExpanded: true,
       selectedThreadKey: selectedKey,
       toggledGroupKeys: new Set([groupA.id]),
@@ -364,8 +371,13 @@ it("runs a group heading's Pin and Snooze on the group's current threads", () =>
     { ...settledOther!, environmentId: EnvironmentId.make("hidden"), pinnedAt, group },
   ];
   const headingIn = (environmentId: EnvironmentId | null, list = threads) =>
-    buildThreadListItems({ threads: list, environmentId, searchQuery: "", now: NOW })
-      .groupHeadings![0]!.heading;
+    buildThreadListItems({
+      threads: list,
+      environmentId,
+      searchQuery: "",
+      now: NOW,
+      doneThreadsFirst: false,
+    }).groupHeadings![0]!.heading;
   const ids = (plan: ReturnType<typeof resolveThreadGroupHeadingAction>) =>
     "threads" in plan ? [plan.kind, plan.threads.map((thread) => thread.id)] : [plan.kind];
 

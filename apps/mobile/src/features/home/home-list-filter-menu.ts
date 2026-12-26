@@ -72,7 +72,7 @@ export function buildHomeListFilterMenuItems(
       : []),
     {
       id: "done-threads-first",
-      title: resolve(msg("Done threads first")),
+      title: resolve(msg("Need attention first")),
       selected: props.doneThreadsFirst,
       onPress: props.onToggleDoneThreadsFirst,
     },

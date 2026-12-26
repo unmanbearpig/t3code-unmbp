@@ -30,9 +30,9 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
-/** The Done section and the drafts below it hold still, so everything a drag moves starts here. */
+/** The Need attention section and the drafts below it hold still, so everything a drag moves starts here. */
 const firstMovable = (items: readonly SidebarListItem[]) =>
-  items.findIndex((item) => item.kind === "marker" && item.marker !== "done-header");
+  items.findIndex((item) => item.kind === "marker" && item.marker !== "attention-header");
 
 const endsSection = (item: SidebarListItem) =>
   item.kind === "marker" && (item.marker === "pinned-divider" || isShelfHeader(item));
@@ -215,7 +215,7 @@ export function createSidebarSortingStrategy(input: {
       }
     }
     const groups: Record<SidebarSection, Row[]> = {
-      done: [],
+      attention: [],
       pinned: [],
       active: [],
       working: [],
@@ -357,7 +357,7 @@ export function createSidebarSortingStrategy(input: {
           )
         : 0;
     const result = items.map((item) =>
-      (item.kind === "marker" ? item.marker === "done-header" : item.section === "done")
+      (item.kind === "marker" ? item.marker === "attention-header" : item.section === "attention")
         ? stationary
         : hidden,
     );

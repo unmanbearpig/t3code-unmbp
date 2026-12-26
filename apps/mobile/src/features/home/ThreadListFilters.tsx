@@ -110,7 +110,7 @@ export function ThreadListFilters(props: {
         </Pressable>
       ) : null}
       <Chip
-        label={gt`Done threads first`}
+        label={gt`Need attention first`}
         selected={props.doneThreadsFirst}
         glass
         colorScheme={themeAppearance}

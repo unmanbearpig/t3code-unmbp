@@ -495,7 +495,7 @@ export function SidebarProjectScopeMenu({
           <label className="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base hover:bg-accent sm:min-h-7 sm:text-sm">
             <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 truncate">
-              <T>Done threads first</T>
+              <T>Need attention first</T>
             </span>
             <Switch
               size="sm"

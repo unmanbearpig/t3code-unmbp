@@ -16,7 +16,7 @@ type RowPosition = {
 // fades out at its old place and in at its new one instead of sliding.
 const crossesList = (from: RowPosition, to: RowPosition) =>
   from.section !== to.section &&
-  [from.section, to.section].some((section) => section === "working" || section === "done");
+  [from.section, to.section].some((section) => section === "working" || section === "attention");
 
 function progress(animation: Animation) {
   return animation.playState === "finished"

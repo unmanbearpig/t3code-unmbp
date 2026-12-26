@@ -1342,7 +1342,12 @@ describe("Working section beta", () => {
     for (const phase of phases) {
       const layout = build({ threads: [older, { ...child, ...phase }, newer, remote, origin] });
       expect(layout.workingCount).toBe(0);
-      expect(ids(layout)).toEqual(["origin", "child", "remote", "newer", "older"]);
+      expect(ids(layout)).toEqual(
+        // It lists in Need attention until the user answers, then returns to its place.
+        "hasPendingApprovals" in phase
+          ? ["child", "origin", "remote", "newer", "older"]
+          : ["origin", "child", "remote", "newer", "older"],
+      );
     }
     const listed = build({
       threads: [older, child, newer, remote, origin, member("latest", NOW)],
@@ -1367,9 +1372,9 @@ describe("Working section beta", () => {
   it("folds unpinned working threads into a collapsed shelf", () => {
     const layout = build();
     expect(ids(layout)).toEqual([
+      "asks-approval",
       "pinned-working",
       "finished-late",
-      "asks-approval",
       "finished-early",
     ]);
     expect(layout.workingCount).toBe(1);

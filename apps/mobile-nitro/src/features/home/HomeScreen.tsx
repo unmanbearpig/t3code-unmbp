@@ -202,7 +202,7 @@ import {
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-type ShelfKind = "done" | "working" | "snoozed" | "settled";
+type ShelfKind = "attention" | "working" | "snoozed" | "settled";
 
 const SELECTION_DISMISS_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "back",
@@ -262,7 +262,7 @@ type Rows = {
 const LIST_END_GAP = 16;
 
 const SHELF_PREFERENCE = {
-  done: "threadListDoneShelfExpanded",
+  attention: "threadListAttentionShelfExpanded",
   working: "threadListWorkingShelfExpanded",
   snoozed: "threadListSnoozedShelfExpanded",
   settled: "threadListSettledShelfExpanded",
@@ -775,7 +775,7 @@ function ChatsContent() {
     saveFilters,
   ]);
   const { doneThreadsFirst } = preferences;
-  const doneThreadsFirstLabel = m(msg("Done threads first"));
+  const doneThreadsFirstLabel = m(msg("Need attention first"));
   const toggleDoneThreadsFirst = useCallback(
     () => void savePreferences({ doneThreadsFirst: !readPreferences().doneThreadsFirst }),
     [],
@@ -916,7 +916,7 @@ function ChatsContent() {
     layoutTime,
   ]);
   const {
-    threadListDoneShelfExpanded: doneShelfExpanded,
+    threadListAttentionShelfExpanded: attentionShelfExpanded,
     threadListWorkingShelfExpanded: workingShelfExpanded,
     threadListSnoozedShelfExpanded: snoozedShelfExpanded,
     threadListSettledShelfExpanded: settledShelfExpanded,
@@ -975,7 +975,7 @@ function ChatsContent() {
         now: layoutTime,
         workingShelfEnabled,
         doneThreadsFirst,
-        doneShelfExpanded,
+        attentionShelfExpanded,
         workingShelfExpanded,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
@@ -1001,7 +1001,7 @@ function ChatsContent() {
       layoutTime,
       workingShelfEnabled,
       doneThreadsFirst,
-      doneShelfExpanded,
+      attentionShelfExpanded,
       workingShelfExpanded,
       projectFolders,
       inbox,
@@ -1037,8 +1037,8 @@ function ChatsContent() {
         items: layout.items,
         pendingTasks,
         projectFolders: layout.projectFolders,
-        doneCount: layout.doneCount,
-        doneShelfExpanded,
+        attentionCount: layout.attentionCount,
+        attentionShelfExpanded,
         workingCount: layout.workingCount,
         workingShelfExpanded,
         workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
@@ -1056,7 +1056,7 @@ function ChatsContent() {
     [
       layout,
       pendingTasks,
-      doneShelfExpanded,
+      attentionShelfExpanded,
       workingShelfExpanded,
       snoozedShelfExpanded,
       settledShelfExpanded,
@@ -1581,8 +1581,8 @@ function ChatsContent() {
         });
       } else {
         const kind: ShelfKind =
-          entry.type === "list-done-shelf"
-            ? "done"
+          entry.type === "list-attention-shelf"
+            ? "attention"
             : entry.type === "list-working-shelf"
               ? "working"
               : entry.type === "list-snoozed-shelf"
@@ -1621,7 +1621,9 @@ function ChatsContent() {
     }
     const next: ListItem<Rows>[] = [...chips, ...listRows];
     if (gap > 0) {
-      const firstShelf = next.findIndex((row) => row.type === "shelf" && row.data.kind !== "done");
+      const firstShelf = next.findIndex(
+        (row) => row.type === "shelf" && row.data.kind !== "attention",
+      );
       if (firstShelf >= 0) {
         next.splice(firstShelf, 0, { type: "shelfGap", key: "shelf-gap", height: gap, data: null });
       }

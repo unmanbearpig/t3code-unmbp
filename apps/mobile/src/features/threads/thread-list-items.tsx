@@ -491,18 +491,18 @@ type ThreadListShelfHeaderProps = {
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
 
 const SHELF_COPY = {
-  done: {
-    label: msg({ context: "thread list section" })`Done`,
+  attention: {
+    label: msg({ context: "thread list section" })`Need attention`,
     count: ({ count }: { count: number }) =>
       msg`${plural(
         { count },
         {
-          one: part`${{ count }} done thread`,
-          other: part`${{ count }} done threads`,
+          one: part`${{ count }} thread needs attention`,
+          other: part`${{ count }} threads need attention`,
         },
       )}`,
-    collapse: msg("Collapses the done threads."),
-    expand: msg("Expands the done threads."),
+    collapse: msg("Collapses the threads that need attention."),
+    expand: msg("Expands the threads that need attention."),
   },
   working: {
     label: msg({ context: "thread list section" })`Working`,
@@ -586,10 +586,10 @@ function ThreadListShelfHeader(
   );
 }
 
-export const ThreadListDoneShelfHeader = memo(function ThreadListDoneShelfHeader(
+export const ThreadListAttentionShelfHeader = memo(function ThreadListAttentionShelfHeader(
   props: ThreadListShelfHeaderProps,
 ) {
-  return <ThreadListShelfHeader {...props} kind="done" />;
+  return <ThreadListShelfHeader {...props} kind="attention" />;
 });
 
 export const ThreadListWorkingShelfHeader = memo(function ThreadListWorkingShelfHeader(

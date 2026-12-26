@@ -21,7 +21,7 @@ const SHELF_SPACER_ITEM: ThreadListShelfSpacerItem = {
   key: THREAD_LIST_SHELF_SPACER_KEY,
 };
 
-/** Done lists at the top, so its header never takes the spacer. */
+/** Need attention lists at the top, so its header never takes the spacer. */
 function isShelfHeaderItem(item: { readonly type: string }): boolean {
   return (
     item.type === "list-working-shelf" ||
