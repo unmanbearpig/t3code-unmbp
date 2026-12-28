@@ -12,6 +12,7 @@ import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest
 import { projectSnapshotRevision } from "@t3tools/shared/reconnectSnapshots";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -239,9 +240,22 @@ function canResumeFrom(
   identity: ShellOriginIdentity | null,
   now: number,
 ): boolean {
-  if (origin === undefined || identity === null) return false;
+  return resumeDecision(origin, identity, now) === "resume";
+}
+
+function resumeDecision(
+  origin: Persistence.ShellCacheOrigin | undefined,
+  identity: ShellOriginIdentity | null,
+  now: number,
+) {
+  if (origin === undefined) return "no-origin";
+  if (identity === null) return "unknown-server";
+  if (origin.serverVersion !== identity.serverVersion) return "server-version";
+  if (origin.databaseMigration !== identity.databaseMigration) return "migration";
+  if (!sameShellIdentity(origin, identity)) return "list-options";
   const age = now - origin.snapshotAt;
-  return sameShellIdentity(origin, identity) && age >= 0 && age < CACHE_RESUME_MAX_AGE_MILLIS;
+  if (age < 0) return "clock";
+  return age < CACHE_RESUME_MAX_AGE_MILLIS ? "resume" : "expired";
 }
 
 type HttpShellOutcome =
@@ -272,6 +286,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   const wakeups = yield* Effect.serviceOption(ConnectionWakeups.ConnectionWakeups);
   const registry = yield* Effect.serviceOption(EnvironmentRegistry.EnvironmentRegistry);
   const environmentId = supervisor.target.environmentId;
+  const trace = (yield* PerformanceTelemetry)?.trace?.(environmentId, "shell");
   const inRegistry = Option.match(registry, {
     onNone: () => Effect.succeed(true),
     onSome: (service) =>
@@ -279,6 +294,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
   });
   // Only a removal counts: an environment the registry never listed still saves its cache.
   const isEnvironmentRegistered = (yield* inRegistry) ? inRegistry : Effect.succeed(true);
+  trace?.("shell.cache.start");
   const cached = yield* cache.loadShell(environmentId).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Could not load cached environment shell.").pipe(
@@ -291,6 +307,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     ),
   );
   const cachedOrigin = Option.isSome(cached) ? cached.value.origin : undefined;
+  trace?.("shell.cache.end", {
+    rows: Option.isSome(cached) ? cached.value.threads.length : undefined,
+    hasOrigin: cachedOrigin !== undefined,
+  });
   const cachedSnapshot = Option.map(cached, ({ origin: _origin, ...rows }) =>
     withoutDeferredPullRequests(rows),
   );
@@ -546,6 +566,10 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     allowThroughSequence = false,
   ) {
     const initial = yield* SubscriptionRef.get(state);
+    trace?.("shell.apply", {
+      items: items.length,
+      source: pendingLinkIds !== undefined ? "http" : "socket",
+    });
     // No socket has confirmed an HTTP snapshot, so it never makes the shell live.
     const fromHttp = pendingLinkIds !== undefined;
     const disconnected = initial.status === "empty" || initial.status === "cached";
@@ -734,6 +758,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
     yield* Ref.set(awaitingCompletion, waiting);
     let nextOrigin = yield* Ref.get(origin);
     if (snapshotRequired) {
+      trace?.("shell.snapshotRequired");
       // The rows stay on screen but reload before the next resume; the cache keeps the old
       // origin until that reload saves, which costs at most one more refusal.
       yield* replaceActiveSubscription(null);
@@ -766,6 +791,12 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       );
     }
     yield* SubscriptionRef.set(state, next);
+    trace?.("shell.published", {
+      status: next.status,
+      snapshot: receivedAuthoritativeSnapshot,
+      rows: Option.isSome(next.snapshot) ? next.snapshot.value.threads.length : 0,
+      synchronized: items.some((item) => item.kind === "synchronized"),
+    });
     if (next.snapshot !== initial.snapshot && Option.isSome(next.snapshot)) {
       yield* Queue.offer(persistence, next.snapshot.value);
     }
@@ -1237,10 +1268,20 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         // from their cursor, in memory or from the cache. Anything else reloads the HTTP
         // snapshot so a valid cursor cannot preserve stale or incomplete data. A `resumable`
         // answer is checked again too: the rows can pass their age limit while the socket opens.
-        const resumingHeldRows =
-          loaded?.kind !== "snapshot" &&
-          Option.isSome((yield* SubscriptionRef.get(state)).snapshot) &&
-          canResumeFrom(yield* Ref.get(origin), identity, yield* Clock.currentTimeMillis);
+        const held = (yield* SubscriptionRef.get(state)).snapshot;
+        const heldOrigin = yield* Ref.get(origin);
+        const now = yield* Clock.currentTimeMillis;
+        const decision =
+          loaded?.kind === "snapshot"
+            ? "http-snapshot"
+            : Option.isNone(held)
+              ? "empty"
+              : resumeDecision(heldOrigin, identity, now);
+        const resumingHeldRows = decision === "resume";
+        trace?.("shell.plan", {
+          decision,
+          ageMs: heldOrigin === undefined ? undefined : now - heldOrigin.snapshotAt,
+        });
         if (!resumingHeldRows && loaded === null && !canPipelineDirectSocket(currentPrepared)) {
           const prepared = yield* SubscriptionRef.get(supervisor.prepared).pipe(
             Effect.flatMap(
@@ -1262,6 +1303,11 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
         const current = yield* SubscriptionRef.get(state);
         const resuming =
           Option.isSome(current.snapshot) && (resumingHeldRows || loaded?.kind === "snapshot");
+        trace?.("shell.subscribe", {
+          resuming,
+          http: loaded?.kind,
+          projectsRevision: resuming && session.snapshotReuse !== false,
+        });
         session.comparison?.shellRequest(resuming && session.snapshotReuse !== false);
         const subscribeInput: ShellSubscribeInput =
           Option.isNone(current.snapshot) || !(resumingHeldRows || loaded?.kind === "snapshot")

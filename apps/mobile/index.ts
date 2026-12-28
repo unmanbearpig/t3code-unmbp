@@ -8,6 +8,8 @@ import "./src/features/files/text-decoder-polyfill";
 import "./src/i18n/initializeI18n";
 // Record errors thrown while the rest of the app loads.
 import "./src/features/observability/observe";
+import "./src/features/diagnostics/start-traffic-trace";
+import { traffic } from "./src/features/diagnostics/traffic-trace";
 // Pin the splash screen and start storage/connection startup before evaluating App's UI graph.
 import { waitForEarlyStartup } from "./src/startup";
 import { registerRootComponent } from "expo";
@@ -24,11 +26,13 @@ let loadAppPromise: Promise<ComponentType> | null = null;
 
 function loadApp(): ComponentType {
   if (loadedApp !== null) return loadedApp;
+  traffic?.mark("app.evaluate.start");
   require("react-native-gesture-handler");
   const { featureFlags } = require("react-native-screens") as typeof import("react-native-screens");
   // Enables iOS FormSheet sizing for nested native stacks in non-fitToContents sheets.
   featureFlags.experiment.synchronousScreenUpdatesEnabled = true;
   loadedApp = (require("./src/App") as typeof import("./src/App")).default;
+  traffic?.mark("app.evaluate.end");
   return loadedApp;
 }
 

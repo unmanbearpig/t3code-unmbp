@@ -39,6 +39,7 @@ import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { RELAY_TIMEOUT_HINT } from "../errors/network.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import { ReconnectComparison } from "./reconnectComparison.ts";
 import {
   connectionRouteId,
@@ -406,6 +407,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const comparison = yield* ReconnectComparison;
+  const trace = (yield* PerformanceTelemetry)?.trace?.(target.environmentId, "connection");
   // The primary environment served this client or runs beside it on loopback,
   // so the device reporting offline (often wrongly) never parks it. The report
   // still probes its live session, like any other network change.
@@ -864,13 +866,23 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   let confirmedResumes = 0;
   // These and `reportProgress` are untraced: they run per event inside the attempt's span, and
   // a traced call captures a stack each time.
-  const setState = (next: SupervisorConnectionState) =>
-    setIfChanged(
+  const setState = (next: SupervisorConnectionState) => {
+    trace?.("connection.state", {
+      phase: next.phase,
+      stage: next.stage,
+      generation: next.generation,
+      attempt: next.attempt,
+      failure: next.lastFailure?.reason,
+      network: next.network,
+    });
+    return setIfChanged(
       state,
       confirmedResumes === 0 ? next : { ...next, confirmedResumes },
       sameConnectionState,
     );
+  };
   const confirmResume = Effect.suspend(() => {
+    trace?.("resume.confirmed");
     confirmedResumes += 1;
     return SubscriptionRef.update(state, (current) => ({ ...current, confirmedResumes }));
   });
@@ -1426,6 +1438,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       yield* Ref.set(probeUnanswered, true);
       // Scoped to the attempt, so a monitor that ends the attempt does not wait
       // the second a dead socket takes to acknowledge the probe's interrupt.
+      trace?.("probe.start", { resume: isResume(next) });
       let probe = yield* Effect.forkScoped(lease.session.probe);
       // A busy server can miss one foreground probe while the socket is still
       // healthy, so the first miss asks again and only the follow-up's miss
@@ -1493,6 +1506,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
             ),
           ),
         ]);
+        trace?.("probe.event", { kind: probeEvent._tag });
         if (probeEvent._tag === "ReplacementDue") {
           replacementDue = undefined;
           // A better route connected meanwhile and takes over instead.
@@ -1593,8 +1607,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     pendingRetry: Option.Option<PendingRetryTrace>,
     ignoreOffline: boolean,
   ) {
+    trace?.("attempt.start", { attempt, generation: nextGeneration });
     comparison?.beginSession?.(target.environmentId);
     yield* comparison?.beginAttempt?.(target.environmentId) ?? Effect.void;
+    trace?.("attempt.prepared");
     const ledWithLastRoute = Option.isSome(yield* Ref.get(lastRouteId));
     const pending = replacement;
     const seamless = replacementReady;

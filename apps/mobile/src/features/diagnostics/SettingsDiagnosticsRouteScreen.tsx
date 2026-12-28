@@ -1,3 +1,4 @@
+import { TrafficTraceSection } from "./TrafficTraceSection";
 import { readPerformanceReport } from "./performance-telemetry";
 import { ReconnectComparisonSection } from "./ReconnectComparisonSection";
 import { PerformanceLogSection } from "./PerformanceLogSection";
@@ -111,6 +112,7 @@ export function SettingsDiagnosticsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <TrafficTraceSection />
         {crashReportingAvailable ? <CrashReportsSetting /> : null}
         {connectionTracesAvailable ? <ConnectionTracesSetting /> : null}
         <ReconnectComparisonSection />

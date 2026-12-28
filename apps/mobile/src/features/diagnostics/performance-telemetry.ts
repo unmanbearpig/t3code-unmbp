@@ -3,6 +3,7 @@ import * as Device from "expo-device";
 import { AppState, Platform } from "react-native";
 
 import { readDiagnosticLog, recordDiagnosticLog } from "./diagnostic-log";
+import { traffic } from "./traffic-trace";
 import { mobileJsLaunch } from "./launch-clock";
 import {
   createJsDelaySampler,
@@ -22,6 +23,7 @@ export function recordStartupMilestone(
 ) {
   if (startupMilestones.has(operation)) return;
   startupMilestones.add(operation);
+  traffic?.mark(operation);
   performanceTelemetry.record({
     operation,
     durationMs: Math.max(0, performance.now() - mobileJsLaunch.monotonic),
@@ -68,6 +70,7 @@ export function startPerformanceMonitoring() {
   let timer: ReturnType<typeof setInterval> | undefined;
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
   const sampler = createJsDelaySampler(performance.now.bind(performance), (durationMs) => {
+    if (durationMs >= 16) traffic?.mark("runtime.js-delay", { durationMs });
     performanceTelemetry.record({ operation: "runtime.js-delay", durationMs, outcome: "success" });
   });
   const stop = () => {
@@ -84,6 +87,7 @@ export function startPerformanceMonitoring() {
     if (resume) {
       const started = performance.now();
       resumeTimer = setTimeout(() => {
+        traffic?.mark("app.resume.timer");
         performanceTelemetry.record({
           operation: "lifecycle.resume-js",
           durationMs: performance.now() - started,
@@ -112,5 +116,11 @@ export function startPerformanceMonitoring() {
 }
 
 export const performanceObserver: PerformanceTelemetry.PerformanceObserver = {
-  record: performanceTelemetry.record,
+  get trace() {
+    return traffic?.trace;
+  },
+  record: (measurement) => {
+    traffic?.mark(measurement.operation, { ...measurement });
+    performanceTelemetry.record(measurement);
+  },
 };

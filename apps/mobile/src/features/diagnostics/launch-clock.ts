@@ -1,3 +1,2 @@
-// First application module evaluated by index.ts. Native process/bootstrap time
-// before JavaScript starts is not observable here and is excluded from cold timing.
+// Taken before loading the app graph. Android also records process and activity times natively.
 export const mobileJsLaunch = { wall: Date.now(), monotonic: performance.now() };

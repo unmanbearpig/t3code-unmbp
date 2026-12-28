@@ -65,6 +65,7 @@ import {
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
 import { ReconnectComparison, type SessionObservation } from "../connection/reconnectComparison.ts";
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import { recordServerClock } from "../clock.ts";
 import * as Persistence from "../platform/persistence.ts";
 
@@ -453,11 +454,18 @@ function socketFailureLocation(via: "relay" | "direct") {
   return { hop: via === "relay" ? "tunnel" : "server", via } as const;
 }
 
+function frameSize(data: unknown) {
+  if (typeof data === "string") return { chars: data.length };
+  if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) return { bytes: data.byteLength };
+  return {};
+}
+
 /** @public */
 export const make = Effect.fn("RpcSessionFactory.make")(function* (
   options: RpcSessionOptions = {},
 ) {
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
+  const observer = yield* PerformanceTelemetry;
   const comparison = yield* ReconnectComparison;
   const cacheStore = yield* Effect.serviceOption(Persistence.EnvironmentCacheStore);
   const keybindingsOverridesOnly =
@@ -523,6 +531,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   };
 
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
+    const trace = observer?.trace?.(connection.environmentId, "socket");
     const serverConfigInput = serverConfigInputFor(connection.target);
     const sessionWireSubscriptionInput = normalizedSubscriptionInput(serverConfigInput);
     // The reconnect comparison's baseline arm reconnects without reusing cached snapshots.
@@ -589,9 +598,21 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     let inboundFrames = 0;
     const awaitingReply = yield* Latch.make();
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
+      trace?.("ws.connect", { via, snapshotReuse });
       const socket = webSocketConstructor(url, options);
+      if (trace) {
+        const send = socket.send.bind(socket);
+        socket.send = (data) => {
+          trace("ws.send", frameSize(data));
+          send(data);
+        };
+        socket.addEventListener("open", () => trace("ws.open"));
+        socket.addEventListener("error", () => trace("ws.error"));
+        socket.addEventListener("close", (event) => trace("ws.close", { code: event.code }));
+      }
       observation?.socket();
-      socket.addEventListener("message", () => {
+      socket.addEventListener("message", (event) => {
+        trace?.("ws.receive", frameSize(event.data));
         inboundFrames += 1;
         awaitingReply.closeUnsafe();
       });
@@ -641,6 +662,11 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           run: (clientId, handle) =>
             protocol.run(clientId, (message) =>
               Effect.suspend(() => {
+                trace?.("rpc.receive", {
+                  kind: message._tag,
+                  request: "requestId" in message ? String(message.requestId) : undefined,
+                  items: message._tag === "Chunk" ? message.values.length : undefined,
+                });
                 if (message._tag === "Chunk") {
                   const id = String(message.requestId);
                   if (!byteWindowedRequests.has(id) && !ackedChunksByRequest.has(id)) {
@@ -660,6 +686,11 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           send: (clientId, request, transferables) =>
             Effect.suspend(() => {
               if (request._tag === "Request") {
+                trace?.("rpc.request", {
+                  request: String(request.id),
+                  method: request.tag,
+                  traceId: request.traceId,
+                });
                 awaitingReply.openUnsafe();
                 const id = String(request.id);
                 if (SOCKET_BYTE_WINDOWED_STREAMS.has(request.tag)) {
@@ -962,6 +993,10 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             // before readiness so the first timers already use its clock.
             if (isInitialConfig) {
               const { serverTime } = event.config;
+              trace?.("config.ready", {
+                serverTimeMs: serverTime === undefined ? undefined : Date.parse(serverTime),
+                reusedCatalogCount,
+              });
               recordServerClock(connection.environmentId, {
                 serverTimeMs: serverTime === undefined ? undefined : Date.parse(serverTime),
                 requestedAtMs: configRequestedAtMs,

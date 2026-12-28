@@ -30,7 +30,16 @@ export interface PerformanceMeasurement {
   readonly rpcMethod?: string;
 }
 
+/** The sink receives static operation names and measurements, never network contents. */
+export type ConnectionTrace = (
+  event: string,
+  fields?: Readonly<Record<string, number | string | boolean | null | undefined>>,
+) => void;
+
 export interface PerformanceObserver {
+  readonly trace?:
+    | ((environmentId: string, source: "connection" | "socket" | "shell") => ConnectionTrace)
+    | undefined;
   readonly record: (measurement: PerformanceMeasurement) => void;
 }
 
@@ -73,4 +82,42 @@ export function measure<A, E, R>(
       ),
     );
   });
+}
+
+export type TraceEvent = {
+  readonly at: number;
+  readonly event: string;
+  readonly [key: string]: number | string | boolean | null | undefined;
+};
+
+/** Keep recording off disk and avoid shifting thousands of entries on each socket message. */
+export function createConnectionTrace(now: () => number, capacity = 16_384) {
+  const entries: TraceEvent[] = [];
+  const hosts = new Map<string, number>();
+  let count = 0;
+  let socket = 0;
+  const mark: ConnectionTrace = (event, fields) => {
+    entries[count++ % capacity] = { at: now(), event, ...fields };
+  };
+  const trace: NonNullable<PerformanceObserver["trace"]> = (environmentId, source) => {
+    const host = hosts.get(environmentId) ?? hosts.size + 1;
+    hosts.set(environmentId, host);
+    const id = source === "socket" ? ++socket : undefined;
+    return (event, fields) => mark(event, { host, socket: id, ...fields });
+  };
+  return {
+    mark,
+    trace,
+    clear: () => {
+      entries.length = 0;
+      count = 0;
+    },
+    snapshot: () => {
+      const start = count % capacity;
+      return {
+        dropped: count - entries.length,
+        events: entries.slice(start).concat(entries.slice(0, start)),
+      };
+    },
+  };
 }

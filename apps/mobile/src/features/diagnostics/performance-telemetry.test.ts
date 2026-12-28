@@ -119,3 +119,36 @@ describe("native performance diagnostics", () => {
     });
   });
 });
+
+it("exports process and resume timing across sleep without host names or stale events", async () => {
+  const timeline = await import("./traffic-trace");
+  const { startTrafficTrace, markAppState, connectionReport, clearTrafficTrace } = timeline;
+  let elapsed = 1_000;
+  const native = [{ at: 200, event: "process.start" }];
+  startTrafficTrace({
+    nowMs: () => elapsed,
+    clear: () => {
+      native.length = 0;
+    },
+    snapshot: async () => ({ dropped: 0, events: native.slice() }),
+  });
+  const socket = timeline.traffic!.trace("private-host", "socket");
+  socket("ws.open");
+  markAppState("background");
+  elapsed += 60_000;
+  native.push({ at: 60_990, event: "activity.preResume" });
+  markAppState("active");
+  socket("ws.receive", { bytes: 234 });
+  const report = await connectionReport();
+  expect(report?.events).toContainEqual({ ms: 60_790, event: "activity.preResume" });
+  expect(report?.events.at(-1)).toMatchObject({
+    ms: 60_800,
+    event: "ws.receive",
+    host: 1,
+    socket: 1,
+    bytes: 234,
+  });
+  expect(JSON.stringify(report)).not.toContain("private-host");
+  clearTrafficTrace();
+  expect((await connectionReport())?.events.map(({ event }) => event)).toEqual(["trace.cleared"]);
+});

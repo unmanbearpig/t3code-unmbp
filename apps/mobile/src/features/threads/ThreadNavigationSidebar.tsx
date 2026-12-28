@@ -11,6 +11,7 @@ import {
   threadGroupHeadingPermissions,
   threadListRowsAreEqual,
 } from "@t3tools/client-runtime/state/thread-list";
+import { traffic } from "../diagnostics/traffic-trace";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
@@ -436,6 +437,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedThreadKey,
     toggledGroupKeys,
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timestamp the list commit, excluding speculative renders
+  useLayoutEffect(() => {
+    if (listActive)
+      traffic?.mark("list.commit", { view: "sidebar", items: threadListItems.length });
+  }, [listActive, threadListItems]);
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
@@ -976,7 +982,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               <AnimatedLegendList
                 ref={listRef}
                 onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
+                onLoad={() => {
+                  traffic?.mark("list.loaded", { view: "sidebar", items: threadListItems.length });
+                  shelfAnchor.sync();
+                }}
                 renderScrollComponent={NativeScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
@@ -1047,7 +1056,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               <AnimatedLegendList
                 ref={listRef}
                 onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
+                onLoad={() => {
+                  traffic?.mark("list.loaded", { view: "sidebar", items: threadListItems.length });
+                  shelfAnchor.sync();
+                }}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
                 drawDistance={500}
