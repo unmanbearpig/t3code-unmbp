@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
-import com.facebook.react.modules.network.NetworkingModule
+import com.facebook.react.modules.network.OkHttpClientProvider
 import com.facebook.react.modules.websocket.WebSocketModule
 import expo.modules.core.interfaces.ApplicationLifecycleListener
 import expo.modules.core.interfaces.Package
@@ -68,6 +68,10 @@ private class HttpTiming : EventListener() {
     val request = call.request()
     val path = request.url.encodedPath
     val route = when {
+      path == "/oauth/token" -> "token"
+      path.startsWith("/api/auth/websocket-ticket") -> "socket-ticket"
+      path == "/api/auth/session" -> "session"
+      path == "/api/orchestration/shell" -> "shell"
       path.endsWith("/history") -> "history"
       path.endsWith("/bounded") -> "bounded"
       path.startsWith("/api/auth/") -> "auth"
@@ -106,12 +110,18 @@ class T3TrafficTracePackage : Package, ApplicationLifecycleListener, Application
     Trace.mark("process.start", Process.getStartElapsedRealtime().toDouble())
     Trace.lifecycle("application.create")
     application.registerActivityLifecycleCallbacks(this)
-    NetworkingModule.setCustomClientBuilder { builder ->
-      builder.eventListenerFactory { HttpTiming() }
+    // Expo fetch builds its own client from this factory and bypasses NetworkingModule.
+    // Only one OkHttp cache may own the app's HTTP cache directory.
+    val cache by lazy { OkHttpClientProvider.createClientBuilder(application).build().cache }
+    OkHttpClientProvider.setOkHttpClientFactory {
+      OkHttpClientProvider.createClientBuilder()
+        .cache(cache)
+        .eventListenerFactory { HttpTiming() }
+        .build()
     }
     // OkHttp disables EventListener on a WebSocket. An application interceptor sees its upgrade.
     WebSocketModule.setCustomClientBuilder { builder ->
-      builder.addInterceptor { chain ->
+      builder.cache(null).addInterceptor { chain ->
         val id = Trace.ids.incrementAndGet()
         Trace.mark("ws.upgrade.start", nowMs(), "call" to id)
         try {
