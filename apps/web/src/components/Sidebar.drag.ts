@@ -30,6 +30,10 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
+/** The Need attention section and the drafts below it hold still, so everything a drag moves starts here. */
+const firstMovable = (items: readonly SidebarListItem[]) =>
+  items.findIndex((item) => item.kind === "marker" && item.marker !== "attention-header");
+
 const endsSection = (item: SidebarListItem) =>
   item.kind === "marker" && (item.marker === "pinned-divider" || isShelfHeader(item));
 
@@ -114,6 +118,7 @@ export function createSidebarCollisionDetection(
   const dividerId = sidebarMarkerId("pinned-divider");
   const divider = items?.findIndex((item) => sidebarListItemId(item) === dividerId) ?? -1;
   const shelf = items?.findIndex(isShelfHeader) ?? -1;
+  const firstPinned = items ? firstMovable(items) : 0;
   const shelfId = items && shelf >= 0 ? sidebarListItemId(items[shelf]!) : null;
   const settledId = sidebarMarkerId("settled-header");
   let previousY = activationY;
@@ -153,7 +158,7 @@ export function createSidebarCollisionDetection(
       const shelfTop = shelfId === null ? undefined : liveTop(shelfId);
       // The divider itself is a slot on the far side of the source.
       const firstActive = divider + (source.section === "pinned" ? 0 : 1);
-      const from = section === "pinned" ? 0 : firstActive;
+      const from = section === "pinned" ? firstPinned : firstActive;
       const fromShelf = source.section === "settled" || source.section === "snoozed";
       const to = section === "pinned" ? firstActive : shelf + (fromShelf ? 1 : 0);
       if (section === "pinned" || (shelfTop !== undefined && pointer.y < shelfTop)) {
@@ -207,7 +212,8 @@ export function createSidebarSortingStrategy(input: {
   function project({ rects, activeIndex, overIndex }: Layout) {
     const active = items[activeIndex];
     const over = items[overIndex] ?? active;
-    if (!active || active.kind === "marker" || !over || !rects[0]) return [];
+    const firstRect = rects[firstMovable(items)];
+    if (!active || active.kind === "marker" || !over || !firstRect) return [];
     const target = resolveSidebarDropTarget(items, active.key, sidebarListItemId(over));
     if (!target) return [];
     // A heading drags its members with it.
@@ -219,6 +225,7 @@ export function createSidebarSortingStrategy(input: {
       }
     }
     const groups: Record<SidebarSection, Row[]> = {
+      attention: [],
       pinned: [],
       active: [],
       working: [],
@@ -356,11 +363,15 @@ export function createSidebarSortingStrategy(input: {
       shelfRect && beforeShelf && lastRect && shelfRect.top > beforeShelf.bottom + 1
         ? Math.max(
             0,
-            lastRect.bottom - rects[0].top - heights.reduce((sum, height) => sum + height + 1, -1),
+            lastRect.bottom - firstRect.top - heights.reduce((sum, height) => sum + height + 1, -1),
           )
         : 0;
-    const result = items.map(() => hidden);
-    let top = rects[0].top;
+    const result = items.map((item) =>
+      (item.kind === "marker" ? item.marker === "attention-header" : item.section === "attention")
+        ? stationary
+        : hidden,
+    );
+    let top = firstRect.top;
     for (const [projectedIndex, item] of projected.entries()) {
       if (isShelfHeader(item)) {
         top += shelfSpace;

@@ -1,4 +1,10 @@
 import * as ClientState from "@t3tools/client-runtime/state/client-state";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
+import { ReconnectComparison } from "@t3tools/client-runtime/connection";
+import * as Effect from "effect/Effect";
+import { MobileReconnectComparison } from "../features/diagnostics/reconnect-comparison";
 import { Connection } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities } from "@t3tools/client-runtime/platform";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
@@ -14,6 +20,7 @@ import * as Atom from "effect/reactivity/Atom";
 import type { FoundationHotModule } from "../lib/foundation-fast-refresh";
 import { hotSwappableAtomRuntime } from "../lib/hot-swappable-atom-runtime";
 import * as Runtime from "../lib/runtime";
+import * as NativeWebSocket from "../native/nativeWebSocket";
 import { appAtomRegistry } from "../state/atom-registry";
 import * as BackgroundActivity from "./background-activity";
 import * as ConnectionPlatform from "./platform";
@@ -54,12 +61,18 @@ type ConnectionLayerSource =
   | typeof BackgroundActivity.layerObserver
   | typeof BackgroundActivity.layerReporter;
 
+const layerComparison = Layer.effect(
+  ReconnectComparison.ReconnectComparison,
+  Effect.map(MobileReconnectComparison, (service) => service.control),
+).pipe(Layer.provide(Runtime.layer));
+
 const layerProvidedClientConnection = layerClientState.pipe(
   Layer.provideMerge(layerSnapshotLoader),
   Layer.provideMerge(
     Connection.layerWithOptions({
       routeOrder: Platform.OS === "android" ? "saved" : "responsive",
       ...serverConfigOptions,
+      directWebSocketHeaders: NativeWebSocket.supportsHeaders,
       // Halves idle pings.
       pingInterval: "10 seconds",
       // The default 15 s leaves a ping 5 s for its reply, too short on a weak mobile signal.
@@ -70,12 +83,47 @@ const layerProvidedClientConnection = layerClientState.pipe(
     Layer.mergeAll(
       Runtime.layer,
       layerProvidedConnectionPlatform,
+      layerComparison,
       BackgroundActivity.layerObserver,
     ),
   ),
 );
 
-const layerConnection = BackgroundActivity.layerReporter.pipe(
+const layerUploads = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+    const service = yield* MobileReconnectComparison;
+    const connected = SubscriptionRef.changes(registry.entries).pipe(
+      Stream.switchMap((entries) =>
+        Stream.mergeAll({ concurrency: "unbounded" })(
+          [...entries.keys()].map((environmentId) =>
+            registry.stateChanges(environmentId).pipe(
+              Stream.filter((state) => state.phase === "connected"),
+              Stream.map(() => environmentId),
+            ),
+          ),
+        ),
+      ),
+    );
+    yield* Stream.merge(connected, Stream.fromQueue(service.recordsSaved)).pipe(
+      Stream.runForEach(() =>
+        service.isMeasuring()
+          ? Effect.void
+          : SubscriptionRef.get(registry.entries).pipe(
+              Effect.flatMap((entries) =>
+                Effect.forEach(
+                  [...entries.keys()],
+                  (environmentId) => service.upload(environmentId, registry).pipe(Effect.ignore),
+                  { discard: true },
+                ),
+              ),
+            ),
+      ),
+      Effect.forkScoped,
+    );
+  }),
+);
+const layerConnection = Layer.merge(BackgroundActivity.layerReporter, layerUploads).pipe(
   Layer.provideMerge(layerProvidedClientConnection),
 );
 

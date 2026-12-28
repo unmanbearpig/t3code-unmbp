@@ -1,4 +1,5 @@
 import type { EnvironmentId as EnvironmentIdType } from "@t3tools/contracts/baseSchemas";
+import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -151,6 +152,14 @@ export function createEnvironmentCatalogAtoms<R, E>(
 
   const sessionGenerationAtom = (environmentId: EnvironmentIdType) =>
     environmentSessionGenerationAtom(runtime, environmentId);
+  const connectedAtom = Atom.family((environmentId: EnvironmentIdType) =>
+    Atom.make((get) =>
+      Option.exists(
+        AsyncResult.value(get(stateAtom(environmentId))),
+        (state) => state.phase === "connected",
+      ),
+    ).pipe(Atom.withLabel(`environment-connected:${environmentId}`)),
+  );
 
   const register = createRuntimeCommand(runtime, {
     label: "environment-catalog:register",
@@ -240,6 +249,7 @@ export function createEnvironmentCatalogAtoms<R, E>(
     networkStatusValueAtom,
     stateAtom,
     sessionGenerationAtom,
+    connectedAtom,
     register,
     remove,
     removeRoute,

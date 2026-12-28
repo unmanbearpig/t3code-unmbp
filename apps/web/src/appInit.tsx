@@ -59,6 +59,8 @@ import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import { syncDocumentPinchZoomAttribute } from "./lib/pinchZoom";
+import { installSecretInputEditing } from "./lib/secretInputEditing";
+import { installTextFieldEmacsEditing } from "./lib/textFieldEmacs";
 import {
   syncDocumentElectronPlatformClasses,
   syncDocumentWindowControlsOverlayClass,
@@ -305,6 +307,8 @@ export function startAppServices(): AppRouter {
   syncDocumentPinchZoomAttribute();
   installDesktopPasteAsText(window.desktopBridge, window);
   guardDomAgainstPageTranslation();
+  installSecretInputEditing(window);
+  installTextFieldEmacsEditing(window, () => getClientSettings().composerEmacsEditingEnabled);
 
   startClientAppearance();
   startI18n();

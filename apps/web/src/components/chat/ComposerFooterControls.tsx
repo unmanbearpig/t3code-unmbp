@@ -2,6 +2,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
+import { PromptCacheElapsed } from "./PromptCacheElapsed";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
@@ -200,6 +201,7 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   children?: React.ReactNode;
   compact: boolean;
   canOperateThread: boolean;
+  lastPromptCacheWriteAt: number | null;
   isPreparingWorktree: boolean;
   pendingAction: {
     questionIndex: number;
@@ -236,6 +238,9 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
 }) {
   return (
     <>
+      {props.lastPromptCacheWriteAt !== null ? (
+        <PromptCacheElapsed writtenAt={props.lastPromptCacheWriteAt} />
+      ) : null}
       <ComposerPrimaryActions
         compact={props.compact}
         canOperateThread={props.canOperateThread}

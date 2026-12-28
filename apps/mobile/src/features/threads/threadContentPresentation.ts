@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
 import { type M, mSource, msg } from "gt-react-native";
@@ -10,7 +11,7 @@ export type ThreadContentPresentation =
   | {
       readonly kind: "unavailable";
       readonly title: string;
-      readonly detail: string;
+      readonly detail?: string;
     };
 
 // Shared so the thread screen's props keep their identity across renders.
@@ -23,6 +24,7 @@ export function projectThreadContentPresentation(
     readonly detailError: string | null;
     readonly detailDeleted: boolean;
     readonly connectionState: EnvironmentConnectionPhase;
+    readonly connectionError?: string | null;
     readonly resolve?: MessageResolver;
   },
   m: M = mSource,
@@ -38,6 +40,27 @@ export function projectThreadContentPresentation(
       detail: resolve(msg("This thread was deleted or is no longer available.")),
     };
   }
+  // An uncached thread has no conversation to render while its environment
+  // reconnects. Keep the connection state in the feed as well as the floating pill.
+  if (input.connectionState === "connecting" || input.connectionState === "reconnecting") {
+    return input.connectionError != null
+      ? {
+          kind: "unavailable",
+          title: "Could not connect. Retrying...",
+          detail: input.connectionError,
+        }
+      : {
+          kind: "unavailable",
+          title: input.connectionState === "connecting" ? "Connecting..." : "Reconnecting...",
+        };
+  }
+  if (input.connectionState === "error" && input.connectionError != null) {
+    return {
+      kind: "unavailable",
+      title: "Could not connect",
+      detail: input.connectionError,
+    };
+  }
   if (input.detailError !== null) {
     return {
       kind: "unavailable",
@@ -45,11 +68,7 @@ export function projectThreadContentPresentation(
       detail: input.detailError,
     };
   }
-  if (
-    input.connectionState === "connected" ||
-    input.connectionState === "connecting" ||
-    input.connectionState === "reconnecting"
-  ) {
+  if (input.connectionState === "connected") {
     return THREAD_CONTENT_LOADING;
   }
   return {

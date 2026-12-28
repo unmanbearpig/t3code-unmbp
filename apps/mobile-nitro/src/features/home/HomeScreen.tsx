@@ -129,7 +129,6 @@ import {
   useOlderSettledShelf,
   useOlderSettledShelfGrowth,
 } from "../../state/olderSettledShelf.ts";
-import type { Preferences } from "../../state/preferences.logic.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import {
   environmentOperateScopesAtom,
@@ -208,7 +207,7 @@ import {
 import { useBottomInset, useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
 
-type ShelfKind = "working" | "snoozed" | "settled";
+type ShelfKind = "attention" | "working" | "snoozed" | "settled";
 
 const SELECTION_DISMISS_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [
   "back",
@@ -268,6 +267,7 @@ type Rows = {
 const LIST_END_GAP = 16;
 
 const SHELF_PREFERENCE = {
+  attention: "threadListAttentionShelfExpanded",
   working: "threadListWorkingShelfExpanded",
   snoozed: "threadListSnoozedShelfExpanded",
   settled: "threadListSettledShelfExpanded",
@@ -555,22 +555,11 @@ function observeInbox(
   return threadListInboxReturns.observe(threads);
 }
 
-const tracksInboxReturns = (preferences: Preferences) =>
-  preferences.workingShelfEnabled && !preferences.boringSidebarEnabled;
-
 /**
  * Covered Chats holds its rows, but a thread's place in the inbox is set when it is seen to stop
- * working. These keep seeing that, and read the setting live: Settings can change it meanwhile.
+ * working. This keeps seeing that.
  */
 function HiddenInboxObserver(props: { readonly searching: boolean }) {
-  const tracked = useAtomValue(preferencesAtom, tracksInboxReturns);
-  useLayoutEffect(() => {
-    if (!tracked) threadListInboxReturns.observe(null);
-  }, [tracked]);
-  return tracked ? <HiddenInboxThreads searching={props.searching} /> : null;
-}
-
-function HiddenInboxThreads(props: { readonly searching: boolean }) {
   const shells = useAtomValue(
     props.searching
       ? environmentThreadShells.liveNavigationThreadShellsAtom
@@ -796,7 +785,24 @@ function ChatsContent() {
     projectOptions,
     saveFilters,
   ]);
-  const listChips: ReadonlyArray<FilterGroup | ChipButton> = chipGroups;
+  const { doneThreadsFirst } = preferences;
+  const doneThreadsFirstLabel = m(msg("Need attention first"));
+  const toggleDoneThreadsFirst = useCallback(
+    () => void savePreferences({ doneThreadsFirst: !readPreferences().doneThreadsFirst }),
+    [],
+  );
+  const listChips = useMemo(
+    (): ReadonlyArray<FilterGroup | ChipButton> => [
+      ...chipGroups,
+      {
+        id: "done-threads-first",
+        label: doneThreadsFirstLabel,
+        active: doneThreadsFirst,
+        onPress: toggleDoneThreadsFirst,
+      },
+    ],
+    [chipGroups, doneThreadsFirst, doneThreadsFirstLabel, toggleDoneThreadsFirst],
+  );
 
   const searchEnvironmentIds =
     environmentFilter === "all"
@@ -928,11 +934,7 @@ function ChatsContent() {
     threadListInboxReturns.getSnapshot,
     focused,
   );
-  const inboxTracked = tracksInboxReturns(preferences);
-  const inbox = useMemo(
-    () => observeInbox(inboxTracked ? threads : null, inboxVersion),
-    [threads, inboxTracked, inboxVersion],
-  );
+  const inbox = useMemo(() => observeInbox(threads, inboxVersion), [threads, inboxVersion]);
   const {
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
@@ -969,6 +971,7 @@ function ChatsContent() {
     layoutTime,
   ]);
   const {
+    threadListAttentionShelfExpanded: attentionShelfExpanded,
     threadListWorkingShelfExpanded: workingShelfExpanded,
     threadListSnoozedShelfExpanded: snoozedShelfExpanded,
     threadListSettledShelfExpanded: settledShelfExpanded,
@@ -1026,6 +1029,8 @@ function ChatsContent() {
         settledLimit: settledVisibleCount,
         now: layoutTime,
         workingShelfEnabled,
+        doneThreadsFirst,
+        attentionShelfExpanded,
         workingShelfExpanded,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
@@ -1050,6 +1055,8 @@ function ChatsContent() {
       settledVisibleCount,
       layoutTime,
       workingShelfEnabled,
+      doneThreadsFirst,
+      attentionShelfExpanded,
       workingShelfExpanded,
       projectFolders,
       inbox,
@@ -1085,6 +1092,8 @@ function ChatsContent() {
         items: layout.items,
         pendingTasks,
         projectFolders: layout.projectFolders,
+        attentionCount: layout.attentionCount,
+        attentionShelfExpanded,
         workingCount: layout.workingCount,
         workingShelfExpanded,
         workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
@@ -1102,6 +1111,7 @@ function ChatsContent() {
     [
       layout,
       pendingTasks,
+      attentionShelfExpanded,
       workingShelfExpanded,
       snoozedShelfExpanded,
       settledShelfExpanded,
@@ -1256,9 +1266,18 @@ function ChatsContent() {
       : listChips;
     return {
       rowChips: groups,
-      rowChipsKey: `${chipsKey}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
+      rowChipsKey: `${chipsKey}:done=${doneThreadsFirst}:select=${hasVisibleThreads ? (selectionMode ? "on" : "off") : "none"}`,
     };
-  }, [listChips, chipsKey, hasVisibleThreads, m, selectionMode, cancelSelection, startMultiSelect]);
+  }, [
+    listChips,
+    chipsKey,
+    doneThreadsFirst,
+    hasVisibleThreads,
+    m,
+    selectionMode,
+    cancelSelection,
+    startMultiSelect,
+  ]);
 
   const projectIconFallbacksByKey = useMemo(
     () => homeProjectIconFallbacksByKey(projectScopes),
@@ -1614,11 +1633,13 @@ function ChatsContent() {
         });
       } else {
         const kind: ShelfKind =
-          entry.type === "list-working-shelf"
-            ? "working"
-            : entry.type === "list-snoozed-shelf"
-              ? "snoozed"
-              : "settled";
+          entry.type === "list-attention-shelf"
+            ? "attention"
+            : entry.type === "list-working-shelf"
+              ? "working"
+              : entry.type === "list-snoozed-shelf"
+                ? "snoozed"
+                : "settled";
         listRows.push({
           type: "shelf",
           key: entry.key,
@@ -1652,7 +1673,9 @@ function ChatsContent() {
     }
     const next: ListItem<Rows>[] = [...chips, ...listRows];
     if (gap > 0) {
-      const firstShelf = next.findIndex((row) => row.type === "shelf");
+      const firstShelf = next.findIndex(
+        (row) => row.type === "shelf" && row.data.kind !== "attention",
+      );
       if (firstShelf >= 0) {
         next.splice(firstShelf, 0, { type: "shelfGap", key: "shelf-gap", height: gap, data: null });
       }
@@ -1722,7 +1745,25 @@ function ChatsContent() {
     changeQuery(text);
   };
   // Android keeps Environment and Project in this menu; iOS shows them as chips above the list.
-  const headerFilterGroups = Platform.OS === "android" && environmentCount > 0 ? chipGroups : [];
+  const doneThreadsFirstFilter: FilterGroup = {
+    items: [
+      {
+        id: "done-threads-first",
+        title: doneThreadsFirstLabel,
+        group: "",
+        on: doneThreadsFirst,
+      },
+    ],
+    select: (id) => {
+      if (id !== "done-threads-first") return false;
+      toggleDoneThreadsFirst();
+      return true;
+    },
+  };
+  const headerFilterGroups =
+    Platform.OS === "android" && environmentCount > 0
+      ? [doneThreadsFirstFilter, ...chipGroups]
+      : [];
   const searchHistory = preferences.threadSearchHistory;
   const showSearchRecents = searchOpen && query === "" && searchHistory.length > 0;
   const openEnvironments = () =>

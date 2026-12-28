@@ -186,6 +186,9 @@ function layerFromModule(native: NativeModule): Layer.Layer<Socket.WebSocketCons
   );
 }
 
+/** Whether `layer` accepts handshake headers. The native module does not take them. */
+export const supportsHeaders = false;
+
 const native = requireOptionalNativeModule<NativeModule>("T3WebSocket");
 
 // A dev client built before this module shipped still has SocketRocket.

@@ -1,10 +1,10 @@
 import {
   STATIC_KEYBINDING_COMMANDS,
   type KeybindingCommand,
-  type KeybindingShortcut,
   type KeybindingWhenNode,
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
+  type AppKeybindingShortcut,
 } from "@t3tools/contracts/keybindings";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import {
@@ -14,6 +14,8 @@ import {
   duplicateSymbolLetterKey,
   normalizeEventKey,
   parseKeybindingShortcut,
+  keybindingShortcutInput,
+  shortcutStroke,
   parseKeybindingWhenExpression,
   US_SHIFTED_TO_UNSHIFTED_KEYS,
 } from "@t3tools/shared/keybindings";
@@ -29,6 +31,7 @@ import {
   shortcutKeyFromEvent,
 } from "../../keybindings";
 import { getKeyboardLayoutMap } from "@t3tools/shared/keyboardLayout";
+import { leaderStrokeKey } from "@t3tools/shared/leaderKey";
 import { isMacPlatform } from "../../lib/utils";
 import { METRIC_OPTIONS, WINDOW_OPTIONS } from "../usage/usageShortcuts";
 
@@ -80,6 +83,7 @@ const CORE_WHEN_VARIABLES = [
   "terminalOpen",
   "previewOpen",
   "composerEmpty",
+  "externalTerminalAvailable",
   "isWeb",
   "isDesktop",
   "true",
@@ -97,19 +101,8 @@ export const DEFAULT_WHEN_VARIABLE =
   ) ?? "terminalFocus";
 const KNOWN_WHEN_VARIABLES = new Set(DEFAULT_WHEN_VARIABLES);
 
-function shortcutToKeybindingParts(shortcut: KeybindingShortcut): ReadonlyArray<string> {
-  const parts: string[] = [];
-  if (shortcut.modKey) parts.push("mod");
-  if (shortcut.metaKey) parts.push("meta");
-  if (shortcut.ctrlKey) parts.push("ctrl");
-  if (shortcut.altKey) parts.push("alt");
-  if (shortcut.shiftKey) parts.push("shift");
-  parts.push(shortcut.key === " " ? "space" : shortcut.key === "escape" ? "esc" : shortcut.key);
-  return parts;
-}
-
-export function shortcutToKeybindingInput(shortcut: KeybindingShortcut): string {
-  return shortcutToKeybindingParts(shortcut).join("+");
+export function shortcutToKeybindingInput(shortcut: AppKeybindingShortcut): string {
+  return keybindingShortcutInput(shortcut);
 }
 
 export function whenAstToExpression(node: KeybindingWhenNode | undefined): string {
@@ -448,14 +441,14 @@ function shortcutSearchToken(part: string): string {
 }
 
 function shortcutMatchesQuery(
-  shortcut: KeybindingShortcut,
+  shortcut: AppKeybindingShortcut,
   tokens: ReadonlyArray<string>,
   platform: string,
 ): boolean {
   if (tokens.length === 0) return false;
   const parts = [
-    ...shortcutToKeybindingParts(shortcut),
-    ...formatShortcutKeyParts(shortcut, platform),
+    ...keybindingShortcutInput(shortcut).split("+"),
+    ...formatShortcutKeyParts(shortcutStroke(shortcut), platform),
   ].map(shortcutSearchToken);
   return tokens.every((token) => parts.includes(token));
 }
@@ -469,7 +462,9 @@ export function filterKeybindingRows(
   const textQuery = foldSearchText(query.trim());
   if (textQuery.length === 0) return rows;
   if (textQuery === "+") {
-    return rows.filter((row) => !row.isUnassigned && row.binding?.shortcut.key === "+");
+    return rows.filter(
+      (row) => !row.isUnassigned && row.binding && shortcutStroke(row.binding.shortcut).key === "+",
+    );
   }
   const matches = (text: string) => foldSearchText(text).includes(textQuery);
   const matchesUnassigned = matches(
@@ -570,6 +565,7 @@ export function buildKeybindingCommandOptions(
 const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "workspace.focusNext": msg("Focus Next Workspace Area"),
   "workspace.focusPrevious": msg("Focus Previous Workspace Area"),
+  "terminal.openExternal": msg("Terminal: Open External Window"),
   "composer.sendAlternate": msg("Composer: Opposite Queue or Steer Action"),
   "composer.sendBackground": msg("Composer: Start in Background"),
   "composer.sendAndNewThread": msg("Composer: Send and Start New Thread"),
@@ -753,13 +749,16 @@ export function keybindingFromKeyboardEvent(
   platform: string,
   options?: {
     readonly layoutCharacter?: boolean;
+    readonly leaderKey?: boolean;
   },
 ): string | null {
   // AltGr text can look like a plain letter or Ctrl+Alt chord that will never match this press.
   if (createKeybindingShortcutMatcher(event, platform).keys.size === 0) return null;
-  const key = options?.layoutCharacter
-    ? recordedLayoutShortcutKey(event, platform)
-    : shortcutKeyFromEvent(event, platform);
+  const key = options?.leaderKey
+    ? leaderStrokeKey(event)
+    : options?.layoutCharacter
+      ? recordedLayoutShortcutKey(event, platform)
+      : shortcutKeyFromEvent(event, platform);
   // Matching resolves a dead letter key (US Mac Option+E) to its letter.
   const deadLetter =
     key === "dead" && (event.altKey || event.metaKey || event.ctrlKey)

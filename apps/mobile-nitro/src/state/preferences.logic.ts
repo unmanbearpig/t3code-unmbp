@@ -267,6 +267,7 @@ const Preferences = Schema.Struct({
   issueSavedViews: Schema.Array(IssueSavedView),
   sidebarThreadGroupTint: Schema.Boolean,
   workingShelfEnabled: Schema.Boolean,
+  doneThreadsFirst: Schema.Boolean,
   boringSidebarEnabled: Schema.Boolean,
   foldBackgroundUpdates: Schema.Boolean,
   /** Set once the Labs page's experimental-features notice is dismissed. */
@@ -283,6 +284,7 @@ const Preferences = Schema.Struct({
   /** When `threadRowLayout` last changed here or by an agent; only newer agent sets apply. */
   threadRowLayoutSetAt: Schema.String,
   connectionTracesEnabled: Schema.Boolean,
+  threadListAttentionShelfExpanded: Schema.Boolean,
   threadListWorkingShelfExpanded: Schema.Boolean,
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
   /** Thread groups collapsed or expanded away from how their section starts. */
@@ -346,6 +348,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   issueSavedViews: [],
   sidebarThreadGroupTint: false,
   workingShelfEnabled: true,
+  doneThreadsFirst: true,
   boringSidebarEnabled: false,
   foldBackgroundUpdates: false,
   labsWarningAccepted: false,
@@ -359,6 +362,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   threadRowLayout: {},
   threadRowLayoutSetAt: "",
   connectionTracesEnabled: true,
+  threadListAttentionShelfExpanded: true,
   threadListWorkingShelfExpanded: false,
   threadListCollapsedProjectFolders: [],
   threadListToggledGroups: [],
@@ -533,6 +537,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.workingShelfEnabled,
       DEFAULT_PREFERENCES.workingShelfEnabled,
     ),
+    doneThreadsFirst: boolOr(record.doneThreadsFirst, DEFAULT_PREFERENCES.doneThreadsFirst),
     boringSidebarEnabled: boolOr(
       record.boringSidebarEnabled,
       DEFAULT_PREFERENCES.boringSidebarEnabled,
@@ -575,6 +580,10 @@ export function decodePreferences(raw: string | undefined): Preferences {
     connectionTracesEnabled: boolOr(
       record.connectionTracesEnabled,
       DEFAULT_PREFERENCES.connectionTracesEnabled,
+    ),
+    threadListAttentionShelfExpanded: boolOr(
+      record.threadListAttentionShelfExpanded,
+      DEFAULT_PREFERENCES.threadListAttentionShelfExpanded,
     ),
     threadListWorkingShelfExpanded: boolOr(
       record.threadListWorkingShelfExpanded,

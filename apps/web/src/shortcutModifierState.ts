@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { useOwnerWindow } from "./lib/ownerWindow";
+import { useLeaderActive } from "./leaderState";
 import { isEditableFocused } from "./lib/editableFocus";
 
 interface ShortcutModifierState {
+  leaderKey?: boolean;
   metaKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
@@ -16,11 +18,14 @@ const EMPTY_SHORTCUT_MODIFIER_STATE: ShortcutModifierState = {
   shiftKey: false,
 };
 
+type ModifierKey = Exclude<keyof ShortcutModifierState, "leaderKey">;
+
 function areShortcutModifierStatesEqual(
   left: ShortcutModifierState,
   right: ShortcutModifierState,
 ): boolean {
   return (
+    (left.leaderKey ?? false) === (right.leaderKey ?? false) &&
     left.metaKey === right.metaKey &&
     left.ctrlKey === right.ctrlKey &&
     left.altKey === right.altKey &&
@@ -32,7 +37,7 @@ function createShortcutModifierStore(ignoreEditable: boolean, view: Window = glo
   let state = EMPTY_SHORTCUT_MODIFIER_STATE;
   const listeners = new Set<() => void>();
   let stopTracking: (() => void) | null = null;
-  const heldModifierCodes = new Map<string, keyof ShortcutModifierState>();
+  const heldModifierCodes = new Map<string, ModifierKey>();
 
   const updateState = (next: ShortcutModifierState) => {
     if (areShortcutModifierStatesEqual(state, next)) return;
@@ -72,10 +77,7 @@ function createShortcutModifierStore(ignoreEditable: boolean, view: Window = glo
     }
     syncModifiers(event, modifier);
   };
-  const syncModifiers = (
-    event: KeyboardEvent | PointerEvent,
-    modifier: keyof ShortcutModifierState | null,
-  ) => {
+  const syncModifiers = (event: KeyboardEvent | PointerEvent, modifier: ModifierKey | null) => {
     // Releasing one Shift can report both up. Trust the physical keys for the
     // modifier that changed, and use other flags only to clear missed releases.
     const next = { ...EMPTY_SHORTCUT_MODIFIER_STATE };
@@ -144,10 +146,12 @@ export function useShiftHeld(enabled: boolean) {
 
 export function useShortcutModifierState(ignoreEditable = false): ShortcutModifierState {
   const store = ignoreEditable ? editableIgnoringShortcutModifierStore : shortcutModifierStore;
-  return useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const leaderKey = useLeaderActive();
+  return leaderKey ? { ...state, leaderKey: true } : state;
 }
 
-export function normalizeModifierKey(key: string): keyof ShortcutModifierState | null {
+export function normalizeModifierKey(key: string): ModifierKey | null {
   switch (key) {
     case "Meta":
     case "OS":

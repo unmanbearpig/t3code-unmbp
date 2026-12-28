@@ -10,6 +10,8 @@ import { userEvent } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
@@ -263,6 +265,54 @@ it("keeps the Save tooltip off the comment when the pointer it opened under move
     expect(popup!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       textarea()!.getBoundingClientRect().bottom,
     );
+  });
+});
+
+describe("citation comment Emacs editing", () => {
+  it("edits with readline keys and keeps the saved comment in sync", async () => {
+    using source = setup();
+    using stack = new DisposableStack();
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, composerEmacsEditingEnabled: true });
+    stack.defer(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+    const onSave = vi.fn(() => true);
+    await using _screen = await mount(source.sourceAnchor, onSave);
+    const input = textarea()!;
+    const press = (keys: string) => userEvent.keyboard(keys);
+    const state = () => [input.value, input.selectionStart, input.selectionEnd];
+
+    await userEvent.type(input, "one two three");
+    await press("{Control>}a{/Control}");
+    expect(state()).toEqual(["one two three", 0, 0]);
+    await press("{Control>}ff{/Control}{Control>}b{/Control}");
+    expect(state()).toEqual(["one two three", 1, 1]);
+    await press("{Alt>}ff{/Alt}");
+    expect(state()).toEqual(["one two three", 7, 7]);
+    await press("{Control>}ww{/Control}");
+    expect(state()).toEqual([" three", 0, 0]);
+    await press("{Control>}ey{/Control}");
+    expect(state()).toEqual([" threeone two", 13, 13]);
+    await press("{Control>}z{/Control}");
+    expect(input.value).toBe(" three");
+    await press("{Control>}u{/Control}");
+    expect(input.value).toBe("");
+    await press("{Control>}d{/Control}");
+    await press("ab{Control>}t{/Control}{Control>}j{/Control}cd{Control>}p{/Control}");
+    expect(state()).toEqual(["ba\ncd", 2, 2]);
+    await press("{Control>}k{/Control}");
+    expect(state()).toEqual(["bacd", 2, 2]);
+
+    await typeComment("word ".repeat(300));
+    await press("{Control>}a{/Control}");
+    expect(input.scrollTop).toBe(0);
+    await press("{Control>}n{/Control}");
+    expect(input.selectionStart).toBeGreaterThan(0);
+    expect(input.selectionStart).toBeLessThan(300);
+    await press("{Control>}e{/Control}");
+    expect(input.scrollTop).toBeGreaterThan(0);
+
+    await typeComment("bacd");
+    await press("{Enter}");
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("bacd");
   });
 });
 

@@ -1503,6 +1503,7 @@ function ThreadRouteContent(
             detailDeleted: props.detailStatus === "deleted",
             connectionState: routeConnectionState,
             resolve: m,
+            connectionError: routeConnectionError,
           },
           m,
         );

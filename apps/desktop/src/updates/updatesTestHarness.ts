@@ -42,6 +42,8 @@ export interface UpdatesHarnessOptions {
   readonly backendInstances?: ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>;
   readonly env?: Record<string, string | undefined>;
   readonly platform?: NodeJS.Platform;
+  readonly appUpdateYml?: string;
+  /** Contents of the resources/package-type marker a Linux package ships. */
   readonly packageType?: string | undefined;
   /** Whether `dpkg --search` finds the running executable. */
   readonly dpkgSearchFinds?: boolean;
@@ -274,6 +276,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const installRecords = new Map<string, string>();
   const deletedFiles = new Set<string>();
   const packageFiles: Record<string, string | undefined> = {
+    "/missing/resources/app-update.yml": options.appUpdateYml,
     "/missing/resources/package-type": options.packageType,
     "/var/lib/dpkg/info/t3code.list": options.dpkgFileList,
   };

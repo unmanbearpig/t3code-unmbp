@@ -8,10 +8,12 @@ import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import { DPOP_REPLAY_MARKER_PREFIX } from "./dpop.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -37,11 +39,36 @@ const layerServerConfig = (overrides?: Partial<ServerConfig.ServerConfig["Servic
     }),
   ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-auth-server-test-" })));
 
-const layerEnvironmentAuth = (overrides?: Partial<ServerConfig.ServerConfig["Service"]>) =>
+/** Fails to save replay markers the way a disk with no free space does. */
+const layerFullDiskSecretStore = Layer.effect(
+  ServerSecretStore.ServerSecretStore,
+  Effect.map(ServerSecretStore.make, (store) => ({
+    ...store,
+    create: (name: string, value: Uint8Array) =>
+      name.startsWith(DPOP_REPLAY_MARKER_PREFIX)
+        ? Effect.fail(
+            new ServerSecretStore.SecretStorePersistError({
+              resource: `secret ${name}`,
+              cause: PlatformError.systemError({
+                _tag: "Unknown",
+                module: "FileSystem",
+                method: "writeAll",
+                cause: Object.assign(new Error("no space left on device"), { code: "ENOSPC" }),
+              }),
+            }),
+          )
+        : store.create(name, value),
+  })),
+);
+
+const layerEnvironmentAuth = (
+  overrides?: Partial<ServerConfig.ServerConfig["Service"]>,
+  layerSecretStore: typeof ServerSecretStore.layer = ServerSecretStore.layer,
+) =>
   EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(SqlitePersistence.layerMemory),
-    Layer.provide(ServerSecretStore.layer),
+    Layer.provide(layerSecretStore),
     Layer.provide(ServerEnvironment.layerIdentity),
     Layer.provide(layerServerConfig(overrides)),
   );
@@ -1070,6 +1097,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const mediaOnRpc = yield* Effect.flip(upgrade(Redacted.value(media.ticket), "rpc"));
         expect(mediaOnRpc._tag).toBe("ServerAuthInvalidCredentialError");
 
+        // A client that can set headers signs the upgrade with its access token and needs no ticket.
+        const direct = (dpop?: string) =>
+          serverAuth.authenticateWebSocketUpgrade(
+            {
+              method: "GET",
+              url: "/ws?orchestrationProtocol=2",
+              cookies: {},
+              headers: {
+                host,
+                authorization: `DPoP ${exchanged.access_token}`,
+                ...(dpop === undefined ? {} : { dpop }),
+              },
+            } as never,
+            "rpc",
+          );
+        const proof = { method: "GET", url: socketUrl, token: exchanged.access_token, iat };
+        expect((yield* direct(key.sign(proof))).sessionId).toBe(session.sessionId);
+        for (const refused of [undefined, other.sign(proof)]) {
+          expect((yield* Effect.flip(direct(refused)))._tag).toBe(
+            "ServerAuthInvalidCredentialError",
+          );
+        }
+
         // Clients that predate ticket binding still connect with the unbound ticket they mint.
         const legacy = yield* serverAuth.issueWebSocketTicket(session);
         expect((yield* upgrade(Redacted.value(legacy.ticket), "rpc")).sessionId).toBe(
@@ -1112,7 +1162,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       ),
     );
 
-    it.effect("rejects a replayed proof on a bound RPC socket ticket", () =>
+    it.effect.each([
+      { disk: "a writable disk", layerSecretStore: ServerSecretStore.layer },
+      { disk: "a full disk", layerSecretStore: layerFullDiskSecretStore },
+    ])("accepts a bound RPC socket proof once on $disk", ({ layerSecretStore }) =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const sessions = yield* SessionStore.SessionStore;
@@ -1146,7 +1199,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           expect(replayed.dpopFailureReason).toBe("replay");
         }
       }).pipe(
-        Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
+        Effect.provide(
+          layerEnvironmentAuth(
+            { desktopBootstrapToken: "desktop-bootstrap-token" },
+            layerSecretStore,
+          ),
+        ),
       ),
     );
   },

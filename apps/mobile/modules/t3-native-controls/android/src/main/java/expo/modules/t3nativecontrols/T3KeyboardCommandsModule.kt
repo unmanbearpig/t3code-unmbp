@@ -1,6 +1,7 @@
 package expo.modules.t3nativecontrols
 
 import android.content.Context
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.Window
 import expo.modules.kotlin.AppContext
@@ -16,6 +17,9 @@ class T3KeyboardCommandsModule : Module() {
     View(T3KeyboardCommandsView::class) {
       Prop("enabledCommands") { view: T3KeyboardCommandsView, commands: List<String> ->
         view.enabledCommands = commands.toSet()
+      }
+      Prop("leaderConfig") { view: T3KeyboardCommandsView, config: Map<String, Any?>? ->
+        view.setLeaderConfig(config)
       }
       Events("onCommand")
     }
@@ -35,6 +39,14 @@ class T3KeyboardCommandsView(
   }
 
   private var keyCapture: KeyCaptureCallback? = null
+  private var leaderConfig: Map<String, Any?>? = null
+  private var leaderDeadline = 0L
+  private val suppressedKeys = mutableSetOf<Int>()
+
+  fun setLeaderConfig(config: Map<String, Any?>?) {
+    leaderConfig = config
+    leaderDeadline = 0L
+  }
 
   // Keys reach views only along the focus path, and often nothing is focused, so capture them
   // where the activity's window receives them.
@@ -65,16 +77,67 @@ class T3KeyboardCommandsView(
 
   private fun handleKeyEvent(event: KeyEvent): Boolean {
     jumpModifier.onKeyEvent(event)
-    val command = commandFor(event)?.takeIf { enabledCommands.contains(it) } ?: return false
+    if (event.action == KeyEvent.ACTION_UP) return suppressedKeys.remove(event.keyCode)
+    if (event.action != KeyEvent.ACTION_DOWN) return false
+    if (event.repeatCount > 0 && suppressedKeys.contains(event.keyCode)) return true
+    val config = leaderConfig
+    if (config != null && matches(event, config["trigger"] as? Map<*, *>)) {
+      leaderDeadline = SystemClock.uptimeMillis() + 2000L
+      suppressedKeys.add(event.keyCode)
+      return true
+    }
+    if (leaderDeadline > SystemClock.uptimeMillis() && !KeyEvent.isModifierKey(event.keyCode)) {
+      leaderDeadline = 0L
+      if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
+        suppressedKeys.add(event.keyCode)
+        return true
+      }
+      val binding = (config?.get("bindings") as? List<*>)?.filterIsInstance<Map<*, *>>()
+        ?.firstOrNull { matches(event, it) && enabledCommands.contains(it["command"]) }
+      val command = binding?.get("command") as? String
+      if (command != null) {
+        suppressedKeys.add(event.keyCode)
+        onCommand(mapOf("command" to command))
+        return true
+      }
+    }
+    val command = commandFor(event)?.takeIf { enabledCommands.contains(it) }
+    if (command == null) {
+      suppressedKeys.remove(event.keyCode)
+      return false
+    }
+    suppressedKeys.add(event.keyCode)
     onCommand(mapOf("command" to command))
     return true
+  }
+
+  private fun matches(event: KeyEvent, shortcut: Map<*, *>?): Boolean {
+    if (shortcut == null) return false
+    val key = when (event.keyCode) {
+      KeyEvent.KEYCODE_ESCAPE -> "escape"
+      KeyEvent.KEYCODE_ENTER -> "enter"
+      KeyEvent.KEYCODE_TAB -> "tab"
+      KeyEvent.KEYCODE_DEL -> "backspace"
+      KeyEvent.KEYCODE_DPAD_UP -> "arrowup"
+      KeyEvent.KEYCODE_DPAD_DOWN -> "arrowdown"
+      KeyEvent.KEYCODE_DPAD_LEFT -> "arrowleft"
+      KeyEvent.KEYCODE_DPAD_RIGHT -> "arrowright"
+      else -> event.getUnicodeChar(event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_META_MASK).inv()).toChar().toString().lowercase()
+    }
+    val unshiftedKey = event.getUnicodeChar(event.metaState and (KeyEvent.META_CTRL_MASK or KeyEvent.META_META_MASK or KeyEvent.META_SHIFT_MASK).inv()).toChar().toString().lowercase()
+    return (key == shortcut["key"] || event.isShiftPressed && unshiftedKey == shortcut["key"]) && event.isCtrlPressed == (shortcut["ctrlKey"] == true) &&
+      event.isMetaPressed == (shortcut["metaKey"] == true) && event.isAltPressed == (shortcut["altKey"] == true) &&
+      event.isShiftPressed == (shortcut["shiftKey"] == true)
   }
 
   override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
     super.onWindowFocusChanged(hasWindowFocus)
     if (hasWindowFocus) installKeyCapture()
     // A release while another window has focus never arrives.
-    if (!hasWindowFocus) jumpModifier.release()
+    if (!hasWindowFocus) {
+      jumpModifier.release()
+      leaderDeadline = 0L
+    }
   }
 
   private fun commandFor(event: KeyEvent): String? {
