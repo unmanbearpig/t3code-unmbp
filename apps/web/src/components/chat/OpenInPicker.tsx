@@ -202,7 +202,7 @@ export const OpenInPicker = memo(function OpenInPicker({
         <MenuItem disabled>{unavailableReason}</MenuItem>
       ) : (
         <>
-          {options.length === 0 && (
+          {options.length === 0 && !terminal.available && (
             <MenuItem disabled>
               <T>No installed editors found</T>
             </MenuItem>
