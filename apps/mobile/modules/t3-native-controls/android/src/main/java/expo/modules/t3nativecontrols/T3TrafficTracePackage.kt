@@ -69,7 +69,7 @@ internal object Trace {
 }
 
 // Asset URLs and auth links can contain credentials even in the path.
-private val threadPath = Regex("/api/orchestration/threads/([A-Za-z0-9_-]{1,128})/(bounded|history)")
+private val threadPath = Regex("/api/orchestration/threads/([^/]{1,512})/(bounded|history)")
 private fun safePath(path: String) = when {
   threadPath.matches(path) -> path
   path.startsWith("/api/assets/") -> "/api/assets/*"
@@ -140,7 +140,7 @@ private class HttpTiming : EventListener() {
     }
     record("http.start", "method" to request.method, "route" to route,
       "hostname" to request.url.host, "port" to request.url.port, "path" to safePath(path),
-      "threadId" to (threadPath.matchEntire(path)?.groupValues?.get(1) ?: ""))
+      "threadId" to (threadPath.matchEntire(path)?.let { android.net.Uri.decode(it.groupValues[1]) } ?: ""))
   }
   override fun connectFailed(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?, ioe: IOException) =
     record("http.connect.failed", "error" to ioe.javaClass.simpleName)
