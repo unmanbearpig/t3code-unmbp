@@ -1,6 +1,5 @@
 import { TrafficTraceSection } from "./TrafficTraceSection";
 import { readPerformanceReport } from "./performance-telemetry";
-import { ReconnectComparisonSection } from "./ReconnectComparisonSection";
 import { PerformanceLogSection } from "./PerformanceLogSection";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -115,7 +114,6 @@ export function SettingsDiagnosticsRouteScreen() {
         <TrafficTraceSection />
         {crashReportingAvailable ? <CrashReportsSetting /> : null}
         {connectionTracesAvailable ? <ConnectionTracesSetting /> : null}
-        <ReconnectComparisonSection />
         <PerformanceLogSection summary={readPerformanceReport().summary} />
 
         <SettingsSection title={gt`Startup crashes`}>
