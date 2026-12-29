@@ -814,10 +814,14 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
       pending.input !== undefined &&
       entries.some(([input]) => input === pending.input)
     ) {
+      trace?.("shell.verification.wait");
       yield* Deferred.await(pending.verification);
+      trace?.("shell.verification.ready");
     }
+    trace?.("shell.lock.wait");
     yield* snapshotWriteLock.withPermit(
       Effect.gen(function* () {
+        trace?.("shell.lock.acquired");
         // Read under the lock: items buffered across a disconnect, session, or attempt change
         // must not land on the rows the next subscription loaded or mark a disconnected shell live.
         const subscription = yield* Ref.get(activeSubscription);

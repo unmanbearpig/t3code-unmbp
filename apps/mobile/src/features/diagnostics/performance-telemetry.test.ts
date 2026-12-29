@@ -120,7 +120,7 @@ describe("native performance diagnostics", () => {
   });
 });
 
-it("exports process and resume timing across sleep without host names or stale events", async () => {
+it("exports process and resume timing across sleep with environment IDs and no stale events", async () => {
   const timeline = await import("./traffic-trace");
   const { startTrafficTrace, markAppState, connectionReport, clearTrafficTrace } = timeline;
   let elapsed = 1_000;
@@ -144,11 +144,11 @@ it("exports process and resume timing across sleep without host names or stale e
   expect(report?.events.at(-1)).toMatchObject({
     ms: 60_800,
     event: "ws.receive",
-    host: 1,
+    environmentId: "private-host",
     socket: 1,
     bytes: 234,
   });
-  expect(JSON.stringify(report)).not.toContain("private-host");
+  expect(report?.version).toBe(2);
   clearTrafficTrace();
   expect((await connectionReport())?.events.map(({ event }) => event)).toEqual(["trace.cleared"]);
 });

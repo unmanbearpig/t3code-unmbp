@@ -592,8 +592,12 @@ export function HomeScreen(props: HomeScreenProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timestamp the list commit, excluding speculative renders
   useLayoutEffect(() => {
     if (props.visible)
-      traffic?.mark("list.commit", { view: "home", items: threadListItems.length });
-  }, [props.visible, threadListItems]);
+      traffic?.mark("list.commit", {
+        view: "home",
+        items: threadListItems.length,
+        searchLength: props.searchQuery.length,
+      });
+  }, [props.visible, threadListItems, props.searchQuery.length]);
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
   const { onSelectThread, onNewThreadInProject } = props;
@@ -607,6 +611,12 @@ export function HomeScreen(props: HomeScreenProps) {
     if (messageId) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
+    traffic?.mark("thread.select", {
+      view: "home",
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+      title: thread.title,
+    });
     onSelectThread(thread);
   };
   const visibleThreads = threadListItems.flatMap((item) =>

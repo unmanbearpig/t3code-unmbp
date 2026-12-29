@@ -38,7 +38,10 @@ export type ConnectionTrace = (
 
 export interface PerformanceObserver {
   readonly trace?:
-    | ((environmentId: string, source: "connection" | "socket" | "shell") => ConnectionTrace)
+    | ((
+        environmentId: string,
+        source: "connection" | "socket" | "shell" | "thread" | "credential",
+      ) => ConnectionTrace)
     | undefined;
   readonly record: (measurement: PerformanceMeasurement) => void;
 }
@@ -93,17 +96,17 @@ export type TraceEvent = {
 /** Keep recording off disk and avoid shifting thousands of entries on each socket message. */
 export function createConnectionTrace(now: () => number, capacity = 16_384) {
   const entries: TraceEvent[] = [];
-  const hosts = new Map<string, number>();
   let count = 0;
   let socket = 0;
   const mark: ConnectionTrace = (event, fields) => {
     entries[count++ % capacity] = { at: now(), event, ...fields };
   };
   const trace: NonNullable<PerformanceObserver["trace"]> = (environmentId, source) => {
-    const host = hosts.get(environmentId) ?? hosts.size + 1;
-    hosts.set(environmentId, host);
+    if (source === "credential") {
+      return (event, fields) => mark(event, { connectionId: environmentId, ...fields });
+    }
     const id = source === "socket" ? ++socket : undefined;
-    return (event, fields) => mark(event, { host, socket: id, ...fields });
+    return (event, fields) => mark(event, { environmentId, socket: id, ...fields });
   };
   return {
     mark,

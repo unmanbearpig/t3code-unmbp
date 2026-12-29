@@ -20,11 +20,13 @@ android {
     minSdkVersion rootProject.ext.minSdkVersion
     targetSdkVersion rootProject.ext.targetSdkVersion
   }
+  externalNativeBuild { cmake { path 'CMakeLists.txt' } }
   buildFeatures { compose true }
 }
 
 dependencies {
   implementation project(':expo-modules-core')
+  compileOnly project(':react-native-webview')
   implementation 'com.facebook.react:react-android'
   implementation 'com.squareup.okhttp3:okhttp:4.12.0'
   implementation 'androidx.compose.ui:ui-android:1.10.6'

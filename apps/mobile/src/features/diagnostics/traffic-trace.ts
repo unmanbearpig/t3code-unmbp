@@ -3,6 +3,7 @@ import { mobileJsLaunch } from "./launch-clock";
 
 interface AndroidTrace {
   nowMs(): number;
+  sample?(): Promise<void>;
   clear(): void;
   snapshot(): Promise<{ dropped: number; events: PerformanceTelemetry.TraceEvent[] }>;
 }
@@ -31,6 +32,10 @@ export function markAppState(state: string) {
   traffic?.mark("app.state", { state, unixMs: Date.now() });
 }
 
+export function sampleTraffic() {
+  void native?.sample?.().catch(() => undefined);
+}
+
 export function clearTrafficTrace() {
   native?.clear();
   traffic?.clear();
@@ -46,7 +51,7 @@ export async function connectionReport() {
   const wall = Date.now();
   const first = events[0]?.at ?? anchor;
   return {
-    version: 1,
+    version: 2,
     timeOriginUnixMs: wall - (anchor - first),
     dropped: { android: android.dropped, js: js.dropped },
     events: events.map(({ at, ...entry }) => ({

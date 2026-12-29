@@ -440,8 +440,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timestamp the list commit, excluding speculative renders
   useLayoutEffect(() => {
     if (listActive)
-      traffic?.mark("list.commit", { view: "sidebar", items: threadListItems.length });
-  }, [listActive, threadListItems]);
+      traffic?.mark("list.commit", {
+        view: "sidebar",
+        items: threadListItems.length,
+        searchLength: props.searchQuery.length,
+      });
+  }, [listActive, threadListItems, props.searchQuery.length]);
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
@@ -530,6 +534,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
     rememberSearch(searchQuery);
+    traffic?.mark("thread.select", {
+      view: "sidebar",
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+      title: thread.title,
+    });
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };
@@ -983,7 +993,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 ref={listRef}
                 onLayout={shelfAnchor.sync}
                 onLoad={() => {
-                  traffic?.mark("list.loaded", { view: "sidebar", items: threadListItems.length });
+                  traffic?.mark("list.loaded", {
+                    view: "sidebar",
+                    items: threadListItems.length,
+                    searchLength: props.searchQuery.length,
+                  });
                   shelfAnchor.sync();
                 }}
                 renderScrollComponent={NativeScrollView}
@@ -1057,7 +1071,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 ref={listRef}
                 onLayout={shelfAnchor.sync}
                 onLoad={() => {
-                  traffic?.mark("list.loaded", { view: "sidebar", items: threadListItems.length });
+                  traffic?.mark("list.loaded", {
+                    view: "sidebar",
+                    items: threadListItems.length,
+                    searchLength: props.searchQuery.length,
+                  });
                   shelfAnchor.sync();
                 }}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}

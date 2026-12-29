@@ -1,3 +1,4 @@
+import { utf8ByteLengthFast } from "../utf8.ts";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
@@ -455,7 +456,7 @@ function socketFailureLocation(via: "relay" | "direct") {
 }
 
 function frameSize(data: unknown) {
-  if (typeof data === "string") return { chars: data.length };
+  if (typeof data === "string") return { chars: data.length, utf8Bytes: utf8ByteLengthFast(data) };
   if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) return { bytes: data.byteLength };
   return {};
 }
@@ -598,9 +599,13 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     let inboundFrames = 0;
     const awaitingReply = yield* Latch.make();
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
-      trace?.("ws.connect", { via, snapshotReuse });
+      trace?.("ws.connect", { via, snapshotReuse, origin: new URL(connection.httpBaseUrl).origin });
       const socket = webSocketConstructor(url, options);
       if (trace) {
+        // React Native tags the OkHttp upgrade request with this native socket ID.
+        if ("_socketId" in socket && typeof socket._socketId === "number") {
+          trace("ws.native", { nativeSocket: socket._socketId });
+        }
         const send = socket.send.bind(socket);
         socket.send = (data) => {
           trace("ws.send", frameSize(data));
@@ -664,6 +669,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
               Effect.suspend(() => {
                 trace?.("rpc.receive", {
                   kind: message._tag,
+                  outcome: message._tag === "Exit" ? message.exit._tag : undefined,
                   request: "requestId" in message ? String(message.requestId) : undefined,
                   items: message._tag === "Chunk" ? message.values.length : undefined,
                 });
@@ -690,6 +696,14 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                   request: String(request.id),
                   method: request.tag,
                   traceId: request.traceId,
+                  spanId: request.spanId,
+                  threadId:
+                    typeof request.payload === "object" &&
+                    request.payload !== null &&
+                    "threadId" in request.payload &&
+                    typeof request.payload.threadId === "string"
+                      ? request.payload.threadId
+                      : undefined,
                 });
                 awaitingReply.openUnsafe();
                 const id = String(request.id);
@@ -706,6 +720,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 );
               }
               if (request._tag === "Interrupt") {
+                trace?.("rpc.interrupt", { request: String(request.requestId) });
                 const id = String(request.requestId);
                 byteWindowedRequests.delete(id);
                 ackedChunksByRequest.delete(id);

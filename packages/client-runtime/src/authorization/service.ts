@@ -1,3 +1,4 @@
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import { AuthAccessTokenType, connectDeviceVerificationCode } from "@t3tools/contracts/auth";
@@ -548,9 +549,12 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           (owner?.accessToken !== token.accessToken || owner.identity === identity),
       );
     });
+    const trace = (yield* PerformanceTelemetry)?.trace?.(input.expectedEnvironmentId, "connection");
+    trace?.("token.wait");
     const selected = yield* tokenLock.withPermits(1)(
       Effect.gen(function* () {
         yield* assertSession(identity);
+        trace?.("token.acquired");
         const cached = yield* readUsableToken;
         if (Option.isSome(cached)) {
           tokenOwners.set(input.expectedEnvironmentId, {
@@ -642,7 +646,9 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     yield* Effect.annotateCurrentSpan({
       "connection.remote_token_cache": selected.fromCache ? "hit" : "miss",
     });
+    trace?.("token.selected", { cached: selected.fromCache });
     const issued = yield* selected.issued;
+    trace?.("token.ready");
     yield* assertSession(identity);
     return { ...issued, fromCache: selected.fromCache, identity };
   });
@@ -655,10 +661,14 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     connection: DirectDpopConnection,
     rejectedAccessToken?: string,
   ) {
+    const trace = (yield* PerformanceTelemetry)?.trace?.(connection.connectionId, "credential");
+    trace?.("credential.wait");
     return yield* directTokenLocks.withLock(
       connection.connectionId,
       Effect.gen(function* () {
+        trace?.("credential.acquired");
         const stored = yield* credentials.get(connection.connectionId);
+        trace?.("credential.read");
         if (Option.isNone(stored) || stored.value._tag !== "DpopConnectionCredential") {
           return yield* credentialMissingError(connection.connectionId);
         }
@@ -694,7 +704,9 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           accessToken: access.access_token,
           expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
         });
+        trace?.("credential.renewed");
         yield* credentials.put(connection.connectionId, renewed);
+        trace?.("credential.saved");
         return renewed;
       }),
     );
@@ -715,11 +727,20 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     function* (
       input: Parameters<RemoteEnvironmentAuthorization["Service"]["authorizeDirectDpop"]>[0],
     ) {
+      const trace = (yield* PerformanceTelemetry)?.trace?.(
+        input.expectedEnvironmentId,
+        "connection",
+      );
+      trace?.("endpoint.verify", {
+        connectionId: input.connectionId,
+        origin: new URL(input.httpBaseUrl).origin,
+      });
       const descriptor = yield* verifyDirectEndpoint({
         expectedEnvironmentId: input.expectedEnvironmentId,
         httpBaseUrl: input.httpBaseUrl,
         connectionMethod: "direct",
       });
+      trace?.("endpoint.verified");
       const connection = { connectionId: input.connectionId, httpBaseUrl: input.httpBaseUrl };
       const createProof = (proof: Parameters<typeof signer.createProof>[0]) =>
         signer

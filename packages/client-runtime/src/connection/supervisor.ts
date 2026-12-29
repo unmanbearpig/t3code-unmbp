@@ -1607,7 +1607,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     pendingRetry: Option.Option<PendingRetryTrace>,
     ignoreOffline: boolean,
   ) {
-    trace?.("attempt.start", { attempt, generation: nextGeneration });
+    trace?.("attempt.start", { attempt, generation: nextGeneration, label: target.label });
     comparison?.beginSession?.(target.environmentId);
     yield* comparison?.beginAttempt?.(target.environmentId) ?? Effect.void;
     trace?.("attempt.prepared");

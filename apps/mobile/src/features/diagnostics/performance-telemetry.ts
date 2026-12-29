@@ -3,7 +3,7 @@ import * as Device from "expo-device";
 import { AppState, Platform } from "react-native";
 
 import { readDiagnosticLog, recordDiagnosticLog } from "./diagnostic-log";
-import { traffic } from "./traffic-trace";
+import { sampleTraffic, traffic } from "./traffic-trace";
 import { mobileJsLaunch } from "./launch-clock";
 import {
   createJsDelaySampler,
@@ -83,7 +83,10 @@ export function startPerformanceMonitoring() {
   const start = (resume: boolean) => {
     stop();
     sampler.start();
-    timer = setInterval(sampler.tick, 1_000);
+    timer = setInterval(() => {
+      sampler.tick();
+      sampleTraffic();
+    }, 1_000);
     if (resume) {
       const started = performance.now();
       resumeTimer = setTimeout(() => {

@@ -1,3 +1,4 @@
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
@@ -347,11 +348,14 @@ export const saveLatestThreadPage = Effect.fn("EnvironmentThreads.saveLatestThre
   const config = yield* Effect.option(session.value.initialConfig);
   // A server that does not page snapshots would answer with the whole thread.
   if (!Option.exists(config, (value) => value.threadSnapshotPagination === true)) return;
+  const trace = (yield* PerformanceTelemetry)?.trace?.(supervisor.target.environmentId, "thread");
+  trace?.("thread.background.start", { threadId });
   const result = yield* services.snapshotLoader.load(
     prepared.value,
     threadId,
     services.historyGap ? { historyGap: true } : undefined,
   );
+  trace?.("thread.background.end", { threadId, outcome: result._tag });
   if (result._tag !== "present" || result.history === undefined) return;
   const history = historyMetaFromSnapshot({ ...result.snapshot, ...result.history });
   if (!shouldPersistThread(result.snapshot.projection, history)) return;
@@ -402,6 +406,8 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ? undefined
       : candidate;
   const owner = {};
+  const trace = (yield* PerformanceTelemetry)?.trace?.(environmentId, "thread");
+  trace?.("thread.cache.start", { threadId });
   if (resumeCache) resumeCache.owner = owner;
   const loaded =
     retained === undefined
@@ -443,6 +449,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         }),
         sequence: initialSequence,
       };
+  trace?.("thread.cache.end", { threadId, retained: !!retained, cached: Option.isSome(cached) });
   const state = yield* SubscriptionRef.make(initialState);
   const canLoadHistory = Option.isSome(httpClient) && Option.isSome(historyController);
   const acceptsBoundedSocketSnapshots = yield* Ref.make(canLoadHistory);
@@ -1172,8 +1179,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   const receiveItems = Effect.fnUntraced(function* (
     received: ReadonlyArray<readonly [input: unknown, item: OrchestrationV2ThreadStreamItem]>,
   ) {
+    trace?.("thread.apply.wait", { threadId, items: received.length });
     yield* applyLock.withPermits(1)(
       Effect.gen(function* () {
+        trace?.("thread.apply.start", { threadId });
         let completes = false;
         for (const [input, item] of received) {
           if (input !== attempt) continue;
@@ -1217,7 +1226,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           }
           events = [];
           yield* applyItemLocked(item);
-          if (item.kind === "synchronized") live = true;
+          if (item.kind === "synchronized") {
+            trace?.("thread.synchronized", { threadId });
+            live = true;
+          }
         }
         if (!resyncing) {
           resyncing = yield* applyEventsLocked(events, live);
@@ -1227,6 +1239,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           yield* Ref.set(awaitingCompletion, true);
         }
         yield* remember(items);
+        trace?.("thread.apply.end", { threadId, items: items.length, live, resyncing });
       }),
     );
   });
@@ -1789,6 +1802,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     subscribeDynamicWithInput(
       ORCHESTRATION_V2_WS_METHODS.subscribeThread,
       Effect.fn("EnvironmentThreadState.makeSubscribeInput")(function* (session) {
+        trace?.("thread.subscribe", { threadId });
         yield* startAttempt;
         const deltaRetryDelay = yield* Ref.getAndSet(pendingDeltaResyncDelay, undefined);
         if (deltaRetryDelay !== undefined) {

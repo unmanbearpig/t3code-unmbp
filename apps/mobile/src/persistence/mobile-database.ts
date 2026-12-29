@@ -1,3 +1,4 @@
+import { traffic } from "../features/diagnostics/traffic-trace";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -149,7 +150,9 @@ const makeLazy = Effect.gen(function* () {
   const readyPromise: Promise<DatabaseReady> = (async (): Promise<DatabaseReady> => {
     let database: SQLiteDatabase;
     try {
+      traffic?.mark("database.open");
       database = await openSqliteDatabase();
+      traffic?.mark("database.migrate");
     } catch (cause) {
       return { _tag: "Failure", error: databaseError("open")(cause) };
     }
@@ -188,6 +191,7 @@ const makeLazy = Effect.gen(function* () {
         });
         await database.execAsync(`PRAGMA user_version = ${DATABASE_SCHEMA_VERSION};`);
       }
+      traffic?.mark("database.ready");
       return { _tag: "Success", database };
     } catch (cause) {
       return { _tag: "Failure", error: databaseError("migrate")(cause) };
@@ -205,20 +209,31 @@ const makeLazy = Effect.gen(function* () {
     }),
   );
 
+  let operationId = 0;
   const withDatabase = <A>(
     operation: typeof MobileDatabaseOperation.Type,
     run: (database: SQLiteDatabase) => Promise<A>,
   ): Effect.Effect<A, MobileDatabaseError> =>
-    Effect.promise(() => readyPromise).pipe(
-      Effect.flatMap((ready) =>
-        ready._tag === "Failure"
-          ? Effect.fail(ready.error)
-          : Effect.tryPromise({
-              try: () => run(ready.database),
-              catch: databaseError(operation),
-            }),
-      ),
-    );
+    Effect.suspend(() => {
+      const id = ++operationId;
+      traffic?.mark("database.wait", { operation, id });
+      return Effect.promise(() => readyPromise).pipe(
+        Effect.flatMap((ready) =>
+          ready._tag === "Failure"
+            ? Effect.fail(ready.error)
+            : Effect.tryPromise({
+                try: () => {
+                  traffic?.mark("database.start", { operation, id });
+                  return run(ready.database);
+                },
+                catch: databaseError(operation),
+              }),
+        ),
+        Effect.onExit((exit) =>
+          Effect.sync(() => traffic?.mark("database.end", { operation, id, outcome: exit._tag })),
+        ),
+      );
+    });
 
   return {
     readyPromise,
