@@ -9,7 +9,7 @@ import { memo, use, useRef, useState } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import type { FileManagerAction } from "./OpenInPicker.logic";
 import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "./OpenInPickerShortcut";
-import { useExternalTerminalAt, usePreferTerminal } from "../../hooks/useExternalTerminal";
+import { useExternalTerminalAt, useTerminalChoice } from "../../hooks/useExternalTerminal";
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
 import type { MessageResolver } from "../../i18n/messages";
@@ -40,6 +40,12 @@ import {
 } from "./threadDetailsPanelStyles";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useComposerMenuState } from "./useComposerMenuState";
+
+const terminalOptions = [
+  { value: true, label: "Terminal" },
+  { value: "vim", label: "Vim" },
+  { value: "nvim", label: "Neovim" },
+] as const;
 
 type OpenInOption = EditorIconOption & { label: string };
 
@@ -106,11 +112,11 @@ export const OpenInPicker = memo(function OpenInPicker({
   // Remote editors run on the viewing machine; only desktop can probe that PATH.
   const effectiveEditors = remote.mode === "local-exec" ? availableEditors : remoteCapableEditors;
   const [preferredEditor, setPreferredEditor] = usePreferredEditor(effectiveEditors);
-  const [preferTerminal, setPreferTerminal] = usePreferTerminal();
-  const opensTerminal = terminal.available && preferTerminal;
+  const [terminalChoice, setTerminalChoice] = useTerminalChoice();
+  const opensTerminal = terminal.available && terminalChoice !== false;
   const chooseEditor = (editor: EditorId) => {
     setPreferredEditor(editor);
-    if (isPanel) setPreferTerminal(false);
+    if (isPanel) setTerminalChoice(false);
   };
   const isEditorUnavailable = (editor: EditorId | null) =>
     editor === "file-manager" && fileManagerAction === "unavailable";
@@ -158,9 +164,12 @@ export const OpenInPicker = memo(function OpenInPicker({
   );
   const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages, shiftHeld);
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
+  const terminalLabel = terminalOptions.find(({ value }) => value === terminalChoice)?.label;
   const primaryLabel = isPanel
     ? opensTerminal
-      ? "Open in terminal"
+      ? terminalChoice === true
+        ? "Open in terminal"
+        : gt`Open in ${{ editor: terminalLabel }}`
       : primaryOption
         ? gt`Open in ${{ editor: primaryOption.label }}`
         : gt`Open in editor`
@@ -179,15 +188,16 @@ export const OpenInPicker = memo(function OpenInPicker({
 
   const editorItems = (
     <>
-      {terminal.available && (
-        <MenuItem onClick={() => setPreferTerminal(true)}>
-          <SquareTerminalIcon aria-hidden="true" className={getOpenInIconClass("generic")} />
-          <MenuItemLabel>Terminal</MenuItemLabel>
-          {opensTerminal && openFavoriteEditorShortcutLabel && (
-            <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
-          )}
-        </MenuItem>
-      )}
+      {terminal.available &&
+        terminalOptions.map(({ value, label }) => (
+          <MenuItem key={label} onClick={() => setTerminalChoice(value)}>
+            <SquareTerminalIcon aria-hidden="true" className={getOpenInIconClass("generic")} />
+            <MenuItemLabel>{label}</MenuItemLabel>
+            {terminalChoice === value && openFavoriteEditorShortcutLabel && (
+              <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
+            )}
+          </MenuItem>
+        ))}
       {unavailableReason !== null ? (
         <MenuItem disabled>{unavailableReason}</MenuItem>
       ) : (
@@ -239,9 +249,16 @@ export const OpenInPicker = memo(function OpenInPicker({
       {...(enableShortcut && !backgroundThread ? { [OPEN_FAVORITE_EDITOR_ATTRIBUTE]: "" } : {})}
       onClick={() => {
         if (opensTerminal) {
-          void terminal.open().then((opened) => {
-            if (opened) announce("Opened in terminal");
-          });
+          void terminal
+            .open(terminalChoice === true ? undefined : terminalChoice)
+            .then((opened) => {
+              if (opened)
+                announce(
+                  terminalChoice === true
+                    ? "Opened in terminal"
+                    : gt`Opened in ${{ editor: terminalLabel }}`,
+                );
+            });
           return;
         }
         if (!primaryOption) return;

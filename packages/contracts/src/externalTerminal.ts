@@ -38,9 +38,13 @@ const TerminalSshDestination = Schema.Struct({
   username: Schema.optionalKey(TrimmedNonEmptyString),
 });
 
+export const TerminalEditor = Schema.Literals(["vim", "nvim"]);
+export type TerminalEditor = typeof TerminalEditor.Type;
+
 export const DesktopTerminalLaunchInput = Schema.Struct({
   ...DesktopTerminalTarget.fields,
   ...LaunchTerminalInput.fields,
+  editor: Schema.optionalKey(TerminalEditor),
   /** Reaches the directory when the environment is on another computer. */
   ssh: Schema.optionalKey(TerminalSshDestination),
 });
@@ -56,6 +60,7 @@ export class ExternalTerminalLaunchError extends Schema.TaggedError<ExternalTerm
   "ExternalTerminalLaunchError",
   {
     ...LaunchTerminalInput.fields,
+    editor: Schema.optionalKey(TerminalEditor),
     reason: Schema.Literals([
       "unsupported-platform",
       "display-unavailable",

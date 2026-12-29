@@ -3,6 +3,7 @@ import {
   ExternalTerminalLaunchError,
   type DesktopTerminalLaunchInput,
   type DesktopTerminalTarget,
+  type TerminalEditor,
 } from "@t3tools/contracts/externalTerminal";
 import * as Schema from "effect/Schema";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
@@ -43,16 +44,20 @@ const normalizeAddress = (address: string) => address.replace(/^::ffff:/, "");
 const REMOTE_SHELL_SCRIPT =
   'if command -v mosh >/dev/null && mosh -- "$1" sh -c "$2"; then exit; fi; ssh -t -- "$1" "$2"; if [ $? -eq 255 ]; then printf "Press Enter to close. "; read -r _; fi';
 
+const editorCommand = (editor: TerminalEditor) =>
+  `if command -v ${editor} >/dev/null; then exec ${editor} .; fi; echo "${editor} is not installed on this machine."; exec "$SHELL" -l`;
+
 const remoteShellCommand = (
   { host, username }: NonNullable<DesktopTerminalLaunchInput["ssh"]>,
   cwd: string,
+  editor: TerminalEditor | undefined,
 ): ReadonlyArray<string> => [
   "sh",
   "-c",
   REMOTE_SHELL_SCRIPT,
   "sh",
   username === undefined ? host : `${username}@${host}`,
-  `cd '${cwd.replaceAll("'", `'\\''`)}'; exec "$SHELL" -l`,
+  `cd '${cwd.replaceAll("'", `'\\''`)}' || exit 1; ${editor ? editorCommand(editor) : 'exec "$SHELL" -l'}`,
 ];
 
 /** @public */
@@ -145,8 +150,16 @@ export const make = Effect.gen(function* () {
     );
     const resolveExecutable = yield* SpawnExecutableResolution;
     const resolved = yield* Effect.promise(async () => {
-      for (const { command, directoryFlag } of candidates) {
-        const executable = await resolveExecutable(command, platform, env);
+      for (const { command, directoryFlag, label } of candidates) {
+        const executable =
+          (await resolveExecutable(command, platform, env)) ??
+          (platform === "darwin"
+            ? await resolveExecutable(
+                `/Applications/${label}.app/Contents/MacOS/${command}`,
+                platform,
+                env,
+              )
+            : undefined);
         if (executable !== undefined) return { executable, directoryFlag };
       }
     });
@@ -155,11 +168,12 @@ export const make = Effect.gen(function* () {
     }
     const { executable, directoryFlag } = resolved;
     const args =
-      isLocal || input.ssh === undefined
-        ? directoryFlag === null
-          ? []
-          : [directoryFlag, input.cwd]
-        : ["-e", ...remoteShellCommand(input.ssh, input.cwd)];
+      !isLocal && input.ssh !== undefined
+        ? ["-e", ...remoteShellCommand(input.ssh, input.cwd, input.editor)]
+        : [
+            ...(directoryFlag === null ? [] : [directoryFlag, input.cwd]),
+            ...(input.editor ? ["-e", "sh", "-c", editorCommand(input.editor)] : []),
+          ];
     yield* spawner
       .spawn(
         ChildProcess.make(executable, args, {

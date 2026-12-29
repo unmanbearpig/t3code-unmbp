@@ -7,7 +7,7 @@ import { useEffect } from "react";
 
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
-import { useExternalTerminalAt, usePreferTerminal } from "../../hooks/useExternalTerminal";
+import { useExternalTerminalAt, useTerminalChoice } from "../../hooks/useExternalTerminal";
 import { isOpenFavoriteEditorShortcut } from "../../keybindings";
 
 import { announce } from "../../lib/announce";
@@ -69,8 +69,8 @@ export function useOpenFavoriteEditorShortcut({
     environmentId,
     openInCwd,
   );
-  const [preferTerminal] = usePreferTerminal();
-  const opensTerminal = terminalAvailable && preferTerminal;
+  const [terminalChoice] = useTerminalChoice();
+  const opensTerminal = terminalAvailable && terminalChoice !== false;
   // Each chat opens its own checkout, so it hears the chord in the window that shows it only.
   const view = useOwnerWindow();
 
@@ -86,7 +86,7 @@ export function useOpenFavoriteEditorShortcut({
         return;
       if (opensTerminal) {
         event.preventDefault();
-        void openTerminal();
+        void openTerminal(terminalChoice === true ? undefined : terminalChoice);
         return;
       }
       if (!openInCwd || !preferredEditor) return;
@@ -127,6 +127,7 @@ export function useOpenFavoriteEditorShortcut({
     openInEditorMutation,
     openTerminal,
     opensTerminal,
+    terminalChoice,
     preferredEditor,
     remote,
   ]);

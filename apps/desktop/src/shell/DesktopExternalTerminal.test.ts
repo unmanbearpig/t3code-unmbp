@@ -306,7 +306,7 @@ describe("desktop terminal launching", () => {
       assert.equal(command?.args[0], "-e");
       assert.deepEqual(command?.args.slice(-2), [
         "me@server",
-        `cd '/srv/it'\\''s here'; exec "$SHELL" -l`,
+        `cd '/srv/it'\\''s here' || exit 1; exec "$SHELL" -l`,
       ]);
       assert.isUndefined(command?.options.cwd);
     }).pipe(Effect.provide(h.layer));

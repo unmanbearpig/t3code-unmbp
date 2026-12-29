@@ -1,5 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { TerminalEditor } from "@t3tools/contracts/externalTerminal";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -29,9 +30,10 @@ export function useExternalTerminal() {
   return useExternalTerminalAt(environmentId, cwd);
 }
 
-/** Whether Open actions use the terminal; choosing an editor in the Open menu turns it off. */
-export function usePreferTerminal() {
-  return useLocalStorage(PREFER_TERMINAL_KEY, true, Schema.Boolean);
+// Existing preferences use true for a shell and false for the GUI editor.
+const TerminalChoice = Schema.Union([Schema.Boolean, TerminalEditor]);
+export function useTerminalChoice() {
+  return useLocalStorage(PREFER_TERMINAL_KEY, true, TerminalChoice);
 }
 
 /** Opens a directory in a terminal window on this computer, over SSH when it is on another one. */
@@ -97,7 +99,7 @@ export function useExternalTerminalAt(environmentId: EnvironmentId | null, cwd: 
       }),
     );
   };
-  const open = async (): Promise<boolean> => {
+  const open = async (editor?: TerminalEditor): Promise<boolean> => {
     if (!available || target === null || cwd === null || launch === undefined) return false;
     try {
       const { host, username } = remote.mode === "remote-links" ? remote.host : {};
@@ -105,6 +107,7 @@ export function useExternalTerminalAt(environmentId: EnvironmentId | null, cwd: 
         ...target,
         cwd,
         terminal,
+        ...(editor ? { editor } : {}),
         ...(host === undefined
           ? {}
           : { ssh: { host, ...(username === undefined ? {} : { username }) } }),
