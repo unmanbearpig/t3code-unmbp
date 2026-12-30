@@ -5,7 +5,8 @@ import {
   type ResolvedKeybindingsConfig,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts/keybindings";
-import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
+import { modelReasoningLevels, reasoningLevelColumns } from "@t3tools/client-runtime/model-traits";
+import { ANTIGRAVITY_DEFAULT_MODEL, type ModelCapabilities } from "@t3tools/contracts/model";
 import type { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { addAppShortcutListener } from "~/appShortcutEvents";
 import { resolveSelectableModel } from "@t3tools/shared/model";
@@ -18,6 +19,7 @@ import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubPro
 import { useNavigate } from "@tanstack/react-router";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
+  createContext,
   memo,
   useState,
   useEffect,
@@ -29,7 +31,7 @@ import {
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
-import { ModelPickerSidebar } from "./ModelPickerSidebar";
+import { ModelPickerTabs } from "./ModelPickerTabs";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
 import {
@@ -47,7 +49,7 @@ import {
   ComboboxItem,
   ComboboxListVirtualized,
 } from "../ui/combobox";
-import { ModelEsque } from "./providerIconUtils";
+import { getDisplayModelName, ModelEsque } from "./providerIconUtils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
@@ -94,7 +96,25 @@ type ModelPickerItem = {
   isLegacy?: boolean | undefined;
   notice?: string;
   isUnavailable?: boolean | undefined;
+  capabilities: ModelCapabilities | null;
 };
+
+/** Lets the list set a model's reasoning level along with the model. */
+export interface ModelPickerReasoning {
+  /** The active model's level, unless its prompt or another option value sets it. */
+  readonly activeLevel: string | undefined;
+  /** Shown on levels the prompt text holds in place. */
+  readonly promptNote: string | undefined;
+  readonly onPick: (instanceId: ProviderInstanceId, model: string, level: string) => void;
+}
+
+/** What the options under the list leave to the list itself. */
+export const ModelPickerOptionsContext = createContext({
+  modelLabel: "",
+  modelInList: false,
+  /** The active model's row offers every reasoning level it has. */
+  reasoningInList: false,
+});
 
 export function resolveModelPickerSelectedModel(input: {
   driverKind: ProviderDriverKind | undefined;
@@ -177,10 +197,11 @@ function adjacentModelPickerProvider(input: {
 
 const EMPTY_MODEL_JUMP_LABELS = new Map<string, string>();
 const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
-// Rendered heights in `--spacing` units. Chrome is the search box and list padding, plus a 1px border.
+// Rendered heights in `--spacing` units. Chrome is the search box, one line of tabs and list padding,
+// plus a 1px border.
 const ROW_UNITS = 8;
 const ROW_SEPARATOR_UNITS = 0.5;
-const LIST_CHROME_UNITS = 15.5;
+const LIST_CHROME_UNITS = 27.5;
 
 function ModelListSeparator() {
   return <div className="h-0.5" />;
@@ -366,10 +387,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
   /** The owning popup moves focus here when it opens (its `initialFocus`). */
   searchInputRef: RefObject<HTMLInputElement | null>;
-  /** Sits beside an effort column: fills the shared row, and stacks above it on narrow screens. */
-  docked?: boolean;
-  /** Right at the end of the search text moves into the popup's effort column. */
-  onFocusEffort?: () => void;
+  /** Adds a cell for each reasoning level to the model rows. */
+  reasoning?: ModelPickerReasoning;
+  /** The active model's other options, under the list and inside the popup's fixed height. */
+  modelOptions?: ReactNode;
+  /** Right at the end of the search text moves here when the highlighted row has no levels. */
+  onFocusOptions?: () => void;
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
   onAddProvider?: () => void;
@@ -387,7 +410,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     onToggleModel,
     onRequestClose,
     onOpenProviderSetup,
+    reasoning,
   } = props;
+  const docked = props.modelOptions !== undefined;
   const [searchQuery, setSearchQuery] = useState("");
   const modelListRef = useRef<LegendListRef | null>(null);
   const pickerContentRef = useRef<HTMLDivElement>(null);
@@ -599,6 +624,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       if (!entry) {
         continue;
       }
+      const capabilitiesBySlug = new Map(
+        reasoning ? entry.models.map((model) => [model.slug, model.capabilities] as const) : [],
+      );
       for (const model of models) {
         const key = modelPickerModelKey(instanceId, model.slug);
         if (
@@ -622,6 +650,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           ...(model.isLegacy ? { isLegacy: true } : {}),
           ...(model.notice ? { notice: model.notice } : {}),
           ...(model.isUnavailable ? { isUnavailable: true } : {}),
+          capabilities: capabilitiesBySlug.get(model.slug) ?? null,
           instanceId,
           driverKind: entry.driverKind,
           instanceDisplayName: entry.displayName,
@@ -646,7 +675,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   );
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
-  // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
+  // Fit the tallest tab so switching tabs never resizes the popup and moves the tabs under the cursor.
   const tallestTabUnits = (() => {
     const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
     const addRow = (tab: ProviderInstanceId | "favorites") => {
@@ -685,7 +714,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return disabled;
   })();
-  const sidebarInstanceEntries = (() => {
+  const tabInstanceEntries = (() => {
     const enabledEntries = instanceEntries.filter(isProviderInstancePickerVisible);
     if (!isLocked) {
       return enabledEntries;
@@ -701,7 +730,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return [...available, ...disabled];
   })();
-  const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
+  const showTabs = !isSearching && tabInstanceEntries.length > 0;
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
 
   const filteredModels = (() => {
@@ -812,6 +841,19 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     ];
   })();
 
+  const levelColumns = reasoning ? reasoningLevelColumns(visibleModels) : [];
+  // Searching filters rows on each keystroke; the options below must not come and go with them.
+  const activeRow = (isSearching ? flatModels : visibleModels).find(
+    (model) => modelPickerModelKey(model.instanceId, model.slug) === activeModelKey,
+  );
+  const optionsContext = {
+    modelLabel: activeModel ? getDisplayModelName(activeModel) : props.model,
+    modelInList: activeRow !== undefined,
+    reasoningInList:
+      reasoning?.activeLevel !== undefined &&
+      modelReasoningLevels(activeRow?.capabilities)?.isComplete === true,
+  };
+
   const selectedEntry =
     selectedInstanceId === "favorites" ? undefined : entryByInstanceId.get(selectedInstanceId);
   const providerSetupEntries =
@@ -911,6 +953,23 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    levelColumns,
+    activeLevel: reasoning?.activeLevel,
+    promptNote: reasoning?.promptNote,
+  };
+
+  /** Focuses the row's level, else its default one. False when the row has no levels to focus. */
+  const focusRowLevels = (modelKey: string) => {
+    const row = Array.from(
+      pickerContentRef.current?.querySelectorAll<HTMLElement>("[data-model-row]") ?? [],
+    ).find((candidate) => candidate.dataset.modelRow === modelKey);
+    const cell = ['[aria-pressed="true"]', "[data-default-level]", ""]
+      .map((state) =>
+        row?.querySelector<HTMLElement>(`[data-reasoning-level]${state}:not(:disabled)`),
+      )
+      .find((candidate) => candidate != null);
+    cell?.focus({ preventScroll: true });
+    return cell !== undefined;
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -932,7 +991,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       event.preventDefault();
       event.stopPropagation();
       const next = adjacentModelPickerProvider({
-        entries: sidebarInstanceEntries,
+        entries: tabInstanceEntries,
         selectedInstanceId,
         direction: command === "modelPicker.nextProvider" ? 1 : -1,
         disabledInstanceIds: lockedDisabledInstanceIds,
@@ -976,41 +1035,21 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       <div
         ref={pickerContentRef}
         className={cn(
-          "relative flex w-screen max-w-90 flex-row overflow-hidden",
-          props.docked ? "max-sm:h-56 max-sm:w-full max-sm:max-w-none" : "max-h-86.5",
+          "relative flex w-screen flex-col overflow-hidden",
+          docked ? "h-104 min-h-0 max-w-124" : "max-h-98.5 max-w-90",
         )}
         // Docked, the popup sets the height; a minimum here would overflow short windows.
         style={
-          props.docked
+          docked
             ? undefined
             : isSearching
               ? { height: searchHeight }
               : {
-                  minHeight: `min(calc(var(--spacing) * ${tallestTabUnits + LIST_CHROME_UNITS} + 1px), calc(var(--spacing) * 86.5))`,
+                  minHeight: `min(calc(var(--spacing) * ${tallestTabUnits + LIST_CHROME_UNITS} + 1px), calc(var(--spacing) * 98.5))`,
                 }
         }
         data-model-picker-content="true"
       >
-        {showSidebar && (
-          <ModelPickerSidebar
-            selectedInstanceId={selectedInstanceId}
-            onSelectInstance={handleSelectInstance}
-            onFocusSearch={focusSearchInput}
-            instanceEntries={sidebarInstanceEntries}
-            badgeTextByInstanceId={badgeTextByInstanceId}
-            showFavorites
-            {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
-            {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
-            {...(lockedDisabledInstanceIds
-              ? {
-                  disabledInstanceIds: lockedDisabledInstanceIds,
-                  getDisabledInstanceTooltip: (entry: ProviderInstanceEntry) =>
-                    gt`${{ provider: entry.displayName }} is unavailable in this thread. Start a new thread to switch providers.`,
-                }
-              : {})}
-          />
-        )}
-
         <Combobox<string, boolean>
           inline
           items={allItemKeys}
@@ -1058,12 +1097,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             }
           }}
         >
-          <div
-            className={cn(
-              "flex min-h-0 flex-1 flex-col overflow-hidden bg-muted/40",
-              showSidebar && "border-l border-border/70",
-            )}
-          >
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-muted/40">
             <ComboboxSearchInput
               ref={searchInputRef}
               placeholder={gt`Search models...`}
@@ -1079,20 +1113,18 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   return;
                 }
                 if (
-                  showSidebar &&
+                  showTabs &&
                   !e.altKey &&
                   !e.ctrlKey &&
                   !e.metaKey &&
                   ((e.key === "ArrowLeft" && !e.shiftKey && searchQuery.length === 0) ||
-                    (e.key === "Tab" && e.shiftKey))
+                    (e.key === "Tab" && !e.shiftKey))
                 ) {
-                  const sidebar = e.currentTarget
-                    .closest("[data-model-picker-content]")
-                    ?.querySelector("[data-model-picker-sidebar]");
+                  const tabs = pickerContentRef.current?.querySelector("[data-model-picker-tabs]");
                   const button =
-                    sidebar?.querySelector<HTMLButtonElement>(
+                    tabs?.querySelector<HTMLButtonElement>(
                       'button[aria-pressed="true"]:not(:disabled)',
-                    ) ?? sidebar?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+                    ) ?? tabs?.querySelector<HTMLButtonElement>("button:not(:disabled)");
                   if (button) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -1107,7 +1139,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   return;
                 }
                 if (
-                  props.onFocusEffort &&
+                  docked &&
                   e.key === "ArrowRight" &&
                   !e.altKey &&
                   !e.ctrlKey &&
@@ -1117,16 +1149,17 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 ) {
                   e.preventDefault();
                   e.stopPropagation();
-                  // The column shows the selected model's effort, so a highlighted model is picked
-                  // first; the owning popup then moves focus to that model's levels.
-                  const highlighted = highlightedModelKeyRef.current
-                    ? parseModelPickerModelKey(highlightedModelKeyRef.current)
+                  const highlightedKey = highlightedModelKeyRef.current;
+                  if (highlightedKey !== null && focusRowLevels(highlightedKey)) return;
+                  // The options belong to the selected model, so a highlighted one is picked first.
+                  const highlighted = highlightedKey
+                    ? parseModelPickerModelKey(highlightedKey)
                     : null;
                   const pickedNew =
                     highlighted !== null &&
-                    highlightedModelKeyRef.current !== activeModelKey &&
+                    highlightedKey !== activeModelKey &&
                     handleModelSelect(highlighted.slug, highlighted.instanceId) !== null;
-                  if (!pickedNew) props.onFocusEffort();
+                  if (!pickedNew) props.onFocusOptions?.();
                   return;
                 }
                 if (e.key === "Enter" && highlightedModelKeyRef.current) {
@@ -1155,6 +1188,24 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onMouseDown={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
             />
+            {showTabs ? (
+              <ModelPickerTabs
+                selectedInstanceId={selectedInstanceId}
+                onSelectInstance={handleSelectInstance}
+                onFocusSearch={focusSearchInput}
+                instanceEntries={tabInstanceEntries}
+                badgeTextByInstanceId={badgeTextByInstanceId}
+                {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
+                {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
+                {...(lockedDisabledInstanceIds
+                  ? {
+                      disabledInstanceIds: lockedDisabledInstanceIds,
+                      getDisabledInstanceTooltip: (entry: ProviderInstanceEntry) =>
+                        gt`${{ provider: entry.displayName }} is unavailable in this thread. Start a new thread to switch providers.`,
+                    }
+                  : {})}
+              />
+            ) : null}
 
             <ModelPickerList
               listRef={modelListRef}
@@ -1257,6 +1308,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}
+                    capabilities={model.capabilities}
+                    levelColumns={levelColumns}
+                    selectedLevel={
+                      selectedModelKeys === undefined && modelKey === activeModelKey
+                        ? reasoning?.activeLevel
+                        : undefined
+                    }
+                    promptLevelNote={reasoning?.promptNote}
+                    onPickLevel={reasoning?.onPick}
+                    onLeaveLevels={focusSearchInput}
                   />
                 );
               }}
@@ -1274,6 +1335,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onRequestClose={onRequestClose}
               onOpenProviderSetup={onOpenProviderSetup}
             />
+            {docked ? (
+              <ModelPickerOptionsContext value={optionsContext}>
+                {props.modelOptions}
+              </ModelPickerOptionsContext>
+            ) : null}
             {props.listFooter}
           </div>
         </Combobox>

@@ -45,7 +45,7 @@ leader bindings for the available native navigation commands.
 
 Configure whether `Enter` sends or requires `mod+Enter` in **Settings → Chat → Send shortcut** (`Shift+Enter` always inserts a newline).
 
-In the model picker, use `Left`/`Shift+Tab` to move to the provider list, `Right` to return to search or move into effort levels, and `Up`/`Down`/`Enter` to select.
+In the model picker, use `Up`/`Down`/`Enter` to select a model. `Right` moves into the highlighted model's effort levels, where `Enter` picks the model at that level. `Left`/`Tab` moves to the provider tabs, and `Down` returns to search.
 
 ## Copy pull request and thread references
 

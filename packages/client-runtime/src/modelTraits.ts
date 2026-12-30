@@ -31,7 +31,7 @@ export function isReasoningSelect(
   return descriptor.type === "select" && isReasoningControl(descriptor);
 }
 
-/** Reasoning levels the mobile model list gives a fixed column, lowest first. */
+/** Reasoning levels a model list gives a fixed column, lowest first. */
 const REASONING_LEVEL_COLUMNS = [
   { id: "low", symbol: "l" },
   { id: "medium", symbol: "m" },
@@ -52,7 +52,13 @@ export function modelReasoningLevels(capabilities: ModelCapabilities | null | un
   );
   return levels.length === 0
     ? null
-    : { descriptorId: descriptor.id, levels, isComplete: levels.length === choices.length };
+    : {
+        descriptorId: descriptor.id,
+        levels,
+        isComplete: levels.length === choices.length,
+        /** "Ultrathink" in the prompt sets this model's level in place of the pick. */
+        isPromptControllable: (descriptor.promptInjectedValues?.length ?? 0) > 0,
+      };
 }
 
 /** The columns a list of models needs. A model without one of them leaves that cell empty. */
@@ -71,6 +77,17 @@ export function reasoningLevelColumns(
 export function reasoningLevelCellWidth(rowWidth: number, columnCount: number): number {
   if (columnCount === 0) return 0;
   return Math.max(28, Math.min(44, Math.floor((rowWidth - 90) / columnCount)));
+}
+
+/** The options to store for a model picked together with one of its reasoning levels. */
+export function modelOptionsAtReasoningLevel(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+  level: string,
+) {
+  const descriptor = descriptors.find(isReasoningSelect);
+  return buildProviderOptionSelectionsFromDescriptors(
+    descriptor ? replaceDescriptorCurrentValue(descriptors, descriptor.id, level) : descriptors,
+  );
 }
 
 export function replaceDescriptorCurrentValue(

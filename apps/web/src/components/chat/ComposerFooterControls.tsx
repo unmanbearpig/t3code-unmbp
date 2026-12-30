@@ -1,3 +1,4 @@
+import { modelReasoningLevels } from "@t3tools/client-runtime/model-traits";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -14,6 +15,11 @@ import { focusRequestedPermission, useComposerMenuProps } from "./composerEventS
 import { ComposerPrimaryActions, type ComposerStopHandle } from "./ComposerPrimaryActions";
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
+import {
+  type TraitsSelectionInput,
+  ULTRATHINK_IN_BODY_NOTE,
+  useActiveReasoning,
+} from "./TraitsPicker";
 import { rememberedModelOptions } from "./useComposerSelection";
 import { resolveRuntimeModeOption } from "./runtimeModeConfig";
 import { useComposerMenuState } from "./useComposerMenuState";
@@ -289,11 +295,13 @@ export function ComposerModelPicker({
   onMultipleModelSelectionsChange,
   selectedModelSelection,
   onProviderModelSelect,
+  traits,
   ...pickerProps
 }: Omit<
   ComponentProps<typeof ProviderModelPicker>,
-  "selectedModels" | "onToggleModel" | "onInstanceModelChange"
+  "selectedModels" | "onToggleModel" | "onInstanceModelChange" | "reasoning"
 > & {
+  readonly traits: TraitsSelectionInput | null;
   readonly multipleModelsEnabled: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly onMultipleModelSelectionsChange: (
@@ -303,10 +311,25 @@ export function ComposerModelPicker({
   readonly onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; reasoningLevel?: string },
   ) => void;
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
+  const m = useMessages();
+  const activeReasoning = useActiveReasoning(traits);
+  const pickLevel = (instanceId: ProviderInstanceId, model: string, level: string) => {
+    onMultipleModelSelectionsChange(null);
+    if (instanceId === traits?.instanceId && model === traits.model) {
+      activeReasoning.changeLevel(level);
+      return;
+    }
+    onProviderModelSelect(instanceId, model, { focusComposer: false, reasoningLevel: level });
+    const entry = instanceEntries.find((entry) => entry.instanceId === instanceId);
+    const picked = entry?.models.find((candidate) => candidate.slug === model);
+    if (modelReasoningLevels(picked?.capabilities)?.isPromptControllable) {
+      traits?.onPromptEdit?.((prompt) => prompt.replace(/^Ultrathink:\s*/i, ""));
+    }
+  };
   const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
     const current = multipleModelSelections ?? [selectedModelSelection];
     const entry = instanceEntries.find((entry) => entry.instanceId === instanceId);
@@ -354,6 +377,11 @@ export function ComposerModelPicker({
       onInstanceModelChange={(instanceId, model) => {
         onMultipleModelSelectionsChange(null);
         onProviderModelSelect(instanceId, model);
+      }}
+      reasoning={{
+        activeLevel: activeReasoning.level,
+        promptNote: traits?.promptUltrathink === "body" ? m(ULTRATHINK_IN_BODY_NOTE) : undefined,
+        onPick: pickLevel,
       }}
     />
   );
