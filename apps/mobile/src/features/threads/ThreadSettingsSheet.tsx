@@ -999,7 +999,7 @@ function ThreadSettingsOptionsItem(props: {
   );
 }
 
-function ModelRail() {
+function ProviderTabs() {
   const gt = useGT();
   const session = useThreadSettingsSession();
   const choices = [
@@ -1015,14 +1015,14 @@ function ModelRail() {
     })),
   ];
   return (
-    <View className="w-[58px] items-center">
+    <View accessibilityRole="tablist" className="border-b border-border-subtle">
       <ScrollView
-        className="w-full flex-1"
-        contentContainerClassName="items-center gap-[4px] pt-[7px] pb-[12px]"
+        horizontal
+        contentContainerClassName="gap-[4px] px-[14px] pt-[8px] pb-[6px]"
         contentInsetAdjustmentBehavior="never"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
       >
         {choices.map(({ key, label, model }) => {
           const selected = session.rail === key;
@@ -1076,18 +1076,14 @@ function ModelRail() {
 }
 
 const PickerFade = withUniwind(
-  function PickerFadeView({ edge, color }: { edge: "top" | "bottom"; color?: string }) {
+  function PickerFadeView({ color }: { color?: string }) {
     if (!color) return null;
     const clear = themeColorWithAlpha(color, 0);
     return (
       <View
         pointerEvents="none"
-        className="absolute inset-x-0"
-        style={{
-          [edge]: 0,
-          height: edge === "top" ? 12 : 20,
-          experimental_backgroundImage: `linear-gradient(to ${edge}, ${clear}, ${color})`,
-        }}
+        className="absolute inset-x-0 bottom-0 h-[20px]"
+        style={{ experimental_backgroundImage: `linear-gradient(to bottom, ${clear}, ${color})` }}
       />
     );
   },
@@ -1251,14 +1247,13 @@ function ThreadSettingsMainContent(props: {
 
   return (
     <View
-      className="flex-1 flex-row bg-screen"
+      className="flex-1 bg-screen"
       style={[
         READABLE_WIDTH_STYLE,
         { paddingTop: props.topInset, paddingBottom: props.bottomInset },
       ]}
     >
-      <ModelRail />
-      <View className="my-2 w-px bg-foreground/[0.08]" />
+      <ProviderTabs />
       <View className="flex-1" onLayout={(event) => setSize(event.nativeEvent.layout)}>
         <View className="flex-1">
           {
@@ -1293,8 +1288,7 @@ function ThreadSettingsMainContent(props: {
               showsVerticalScrollIndicator={false}
             />
           }
-          {props.topInset > 0 ? <PickerFade edge="top" colorClassName="accent-screen" /> : null}
-          {pinsOptions ? <PickerFade edge="bottom" colorClassName="accent-screen" /> : null}
+          {pinsOptions ? <PickerFade colorClassName="accent-screen" /> : null}
         </View>
         {pinsOptions ? options : null}
       </View>

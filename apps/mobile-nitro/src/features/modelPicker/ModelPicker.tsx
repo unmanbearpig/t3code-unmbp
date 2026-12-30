@@ -49,6 +49,8 @@ import {
   List,
   type ListRenderers,
   renderRoot,
+  ScrollView,
+  ScrollViewContent,
   Text,
   useRootContext,
   View,
@@ -185,15 +187,12 @@ export function useModelSummary(current: ModelOption | null, selection: ModelSel
   };
 }
 
-type RailRowMap = {
-  rail: {
-    readonly id: Rail;
-    readonly title: string;
-    readonly driver: string | null;
-    readonly iconUrl: string | null;
-    readonly badge: ModelOption["providerBadge"];
-    readonly selected: boolean;
-  };
+type ProviderTab = {
+  readonly id: Rail;
+  readonly title: string;
+  readonly driver: string | null;
+  readonly iconUrl: string | null;
+  readonly badge: ModelOption["providerBadge"];
 };
 
 const isSameBadge = (left: ModelOption["providerBadge"], right: ModelOption["providerBadge"]) =>
@@ -250,68 +249,80 @@ type OptionsState = {
 
 const ActionsContext = createContext<React.RefObject<PickerActions> | null>(null);
 const OptionsContext = createContext<OptionsState | null>(null);
-const RAIL_WIDTH = 58;
+const TABS_HEIGHT = 56;
 /** How far the model list fades out above the pinned options. */
 const OPTIONS_FADE = 20;
-/** How far the lists fade under the grabber or search field. */
-const SEARCH_FADE = 12;
-/** A row's margins, padding and favorite button: what the name and level cells do not get. */
-const MODEL_ROW_FIXED_WIDTH = 16 + 10 + 40;
+/** A row's margins, padding, provider logo and favorite button: what the name and level cells do not get. */
+const MODEL_ROW_FIXED_WIDTH = 16 + 10 + 24 + 40;
 /** Below this much room (a phone in landscape) the options scroll at the end of the models. */
 const PINNED_OPTIONS_MIN_HEIGHT = 400;
 
-function RailItemView(props: RailRowMap["rail"]) {
+function ProviderTabs(props: {
+  readonly tabs: ReadonlyArray<ProviderTab>;
+  readonly selected: Rail;
+}) {
   const theme = useTheme();
   const actions = useContext(ActionsContext);
   return (
-    <View layout={{ alignItems: "center", paddingBottom: 6 }}>
-      <Pressable
-        onPress={() => actions?.current.selectRail(props.id)}
-        accessibilityTitle={props.title}
-        layout={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
-        style={{
-          background: props.selected ? theme.groupedCard : theme.screenClear,
-          cornerRadius: 12,
-          cornerCurve: "continuous",
+    <ScrollView
+      showsHorizontalScrollIndicator={false}
+      contentInsetAdjustmentBehavior="never"
+      layout={{ flexDirection: "row", height: TABS_HEIGHT }}
+    >
+      <ScrollViewContent
+        layout={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          paddingLeft: 14,
+          paddingRight: 14,
         }}
       >
-        {props.driver === null ? (
-          <Icon
-            name="star.fill"
-            size={20}
-            color={props.selected ? theme.foreground : theme.secondary}
-          />
-        ) : (
-          // Android clips a faded view to its bounds, and the badge hangs outside the icon's.
-          <View
-            layout={{
-              width: RAIL_WIDTH,
-              height: 44,
-              justifyContent: "center",
-              alignItems: "center",
-            }}
-            style={{ opacity: props.selected ? 1 : 0.72 }}
-          >
-            <ProviderInstanceIcon
-              driver={props.driver}
-              iconUrl={props.iconUrl}
-              displayName={props.title}
-              accentColor={props.badge?.accentColor}
-              badgeText={props.badge?.initials}
-              showBadge={props.badge?.showBadge === true}
-              surfaceColor={props.selected ? theme.groupedCard : theme.screen}
-              size={24}
-            />
-          </View>
-        )}
-      </Pressable>
-    </View>
+        {props.tabs.map((tab) => {
+          const selected = tab.id === props.selected;
+          return (
+            <Pressable
+              key={tab.id}
+              onPress={() => actions?.current.selectRail(tab.id)}
+              accessibilityTitle={tab.title}
+              layout={{ width: 48, height: 44, justifyContent: "center", alignItems: "center" }}
+              style={{
+                background: selected ? theme.groupedCard : theme.screenClear,
+                cornerRadius: 12,
+                cornerCurve: "continuous",
+              }}
+            >
+              {tab.driver === null ? (
+                <Icon
+                  name="star.fill"
+                  size={20}
+                  color={selected ? theme.foreground : theme.secondary}
+                />
+              ) : (
+                // Android clips a faded view to its bounds, and the badge hangs outside the icon's.
+                <View
+                  layout={{ width: 48, height: 44, justifyContent: "center", alignItems: "center" }}
+                  style={{ opacity: selected ? 1 : 0.72 }}
+                >
+                  <ProviderInstanceIcon
+                    driver={tab.driver}
+                    iconUrl={tab.iconUrl}
+                    displayName={tab.title}
+                    accentColor={tab.badge?.accentColor}
+                    badgeText={tab.badge?.initials}
+                    showBadge={tab.badge?.showBadge === true}
+                    surfaceColor={selected ? theme.groupedCard : theme.screen}
+                    size={24}
+                  />
+                </View>
+              )}
+            </Pressable>
+          );
+        })}
+      </ScrollViewContent>
+    </ScrollView>
   );
 }
-
-const railRenderers: ListRenderers<RailRowMap> = {
-  rail: ({ item }) => <RailItemView {...item.data} />,
-};
 
 function SectionHeaderView(props: MainRowMap["header"]) {
   const theme = useTheme();
@@ -370,7 +381,9 @@ function ModelRowView(props: MainRowMap["model"]) {
           onPress={() => actions?.current.selectModel(option.key)}
           layout={{
             flex: 1,
-            justifyContent: "center",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
             paddingLeft: 10,
             paddingRight: 4,
             paddingTop: 6,
@@ -378,26 +391,31 @@ function ModelRowView(props: MainRowMap["model"]) {
             minHeight: 48,
           }}
         >
-          <Text
-            fontSize={15}
-            fontWeight={props.selected ? "semibold" : "medium"}
-            color={theme.foreground}
-            numberOfLines={2}
-            iosRenderer="label"
-            ellipsizeMode="tail"
-          >
-            {option.shortName}
-          </Text>
-          {subtitle ? (
-            <Text fontSize={13} color={theme.muted} numberOfLines={2}>
-              {subtitle}
-            </Text>
+          {props.showProvider ? (
+            <ProviderIcon driver={option.driver} iconUrl={option.providerIconUrl} size={16} />
           ) : null}
-          {option.notice ? (
-            <Text fontSize={13} color={theme.muted}>
-              {option.notice}
+          <View layout={{ flex: 1 }}>
+            <Text
+              fontSize={15}
+              fontWeight={props.selected ? "semibold" : "medium"}
+              color={theme.foreground}
+              numberOfLines={2}
+              iosRenderer="label"
+              ellipsizeMode="tail"
+            >
+              {option.shortName}
             </Text>
-          ) : null}
+            {subtitle ? (
+              <Text fontSize={13} color={theme.muted} numberOfLines={2}>
+                {subtitle}
+              </Text>
+            ) : null}
+            {option.notice ? (
+              <Text fontSize={13} color={theme.muted}>
+                {option.notice}
+              </Text>
+            ) : null}
+          </View>
         </Pressable>
         {levels
           ? props.columns.map((column) => {
@@ -890,21 +908,6 @@ function ModelPickerContent() {
     };
   });
 
-  const [railDataSource] = useState(
-    () =>
-      new ListDataSource<RailRowMap>({
-        isContentEqualByType: {
-          rail: (left, right) =>
-            left.data.id === right.data.id &&
-            left.data.title === right.data.title &&
-            left.data.driver === right.data.driver &&
-            left.data.iconUrl === right.data.iconUrl &&
-            isSameBadge(left.data.badge, right.data.badge) &&
-            left.data.selected === right.data.selected,
-        },
-      }),
-  );
-
   const [mainDataSource] = useState(
     () =>
       new ListDataSource<MainRowMap>({
@@ -920,6 +923,7 @@ function ModelPickerContent() {
             left.data.option.shortName === right.data.option.shortName &&
             left.data.option.capabilities === right.data.option.capabilities &&
             left.data.option.providerLabel === right.data.option.providerLabel &&
+            left.data.option.providerIconUrl === right.data.option.providerIconUrl &&
             isSameBadge(left.data.option.providerBadge, right.data.option.providerBadge) &&
             left.data.option.isLegacy === right.data.option.isLegacy &&
             left.data.option.notice === right.data.option.notice &&
@@ -954,7 +958,8 @@ function ModelPickerContent() {
       .join("|"),
   ].join("\0");
   const pinsOptions =
-    !searching && sheetSize.height - insets.top - bottomInset >= PINNED_OPTIONS_MIN_HEIGHT;
+    !searching &&
+    sheetSize.height - insets.top - TABS_HEIGHT - bottomInset >= PINNED_OPTIONS_MIN_HEIGHT;
 
   const optionsState: OptionsState = {
     // The model's own row already offers every reasoning level.
@@ -969,36 +974,22 @@ function ModelPickerContent() {
     showModelSubtitle: !currentInVisibleRail,
   };
 
-  const railItems = [
+  const tabs: ReadonlyArray<ProviderTab> = [
     {
-      type: "rail" as const,
-      key: "favorites",
-      data: {
-        id: "favorites" as Rail,
-        title: m(msg({ context: "section heading for favorite models" })`Favorites`),
-        driver: null,
-        iconUrl: null,
-        badge: undefined,
-        selected: rail === "favorites",
-      },
+      id: "favorites",
+      title: m(msg({ context: "section heading for favorite models" })`Favorites`),
+      driver: null,
+      iconUrl: null,
+      badge: undefined,
     },
     ...groups.map((group) => ({
-      type: "rail" as const,
-      key: `provider:${group.providerKey}`,
-      data: {
-        id: group.providerKey as Rail,
-        title: group.providerLabel,
-        driver: group.driver as string | null,
-        iconUrl: group.providerIconUrl,
-        badge: group.providerBadge,
-        selected: rail === group.providerKey,
-      },
+      id: group.providerKey,
+      title: group.providerLabel,
+      driver: group.driver,
+      iconUrl: group.providerIconUrl,
+      badge: group.providerBadge,
     })),
   ];
-
-  useEffect(() => {
-    railDataSource.replaceData(railItems);
-  }, [railDataSource, railItems]);
 
   const mainItems: Array<
     | { readonly type: "header"; readonly key: string; readonly data: MainRowMap["header"] }
@@ -1053,7 +1044,7 @@ function ModelPickerContent() {
   } else {
     const columns = reasoningLevelColumns(visible);
     const cellWidth = reasoningLevelCellWidth(
-      sheetSize.width - insets.left - insets.right - RAIL_WIDTH - 1 - MODEL_ROW_FIXED_WIDTH,
+      sheetSize.width - insets.left - insets.right - MODEL_ROW_FIXED_WIDTH,
       columns.length,
     );
     const level = getProviderOptionCurrentValue(descriptors.find(isReasoningSelect), selection);
@@ -1097,8 +1088,6 @@ function ModelPickerContent() {
     theme.appearance === "dark" ? 0.1 : 0.08,
   );
 
-  // One fade per edge across the whole sheet, in place of UIKit's per-list scroll edge effects:
-  // those end at each list's bounds, which shows as a seam at the divider when one list is scrolled.
   const fadeIn = { start: { x: 0.5, y: 0 }, end: { x: 0.5, y: 1 } };
 
   return (
@@ -1107,26 +1096,14 @@ function ModelPickerContent() {
         <View
           layout={{
             flex: 1,
-            flexDirection: "row",
+            paddingTop: insets.top,
             paddingLeft: insets.left,
             paddingRight: insets.right,
           }}
           style={{ background: theme.screen }}
         >
-          <View layout={{ width: RAIL_WIDTH }}>
-            <List
-              dataSource={railDataSource}
-              renderers={railRenderers}
-              estimatedItemSize={50}
-              showsVerticalScrollIndicator={false}
-              contentPadding={{ top: 8, bottom: 12, left: 0, right: 0 }}
-              layout={{ flex: 1 }}
-            />
-          </View>
-          <View
-            layout={{ width: 1, marginTop: insets.top + 8, marginBottom: bottomInset + 8 }}
-            style={{ background: dividerColor }}
-          />
+          <ProviderTabs tabs={tabs} selected={rail} />
+          <View layout={{ height: 1 }} style={{ background: dividerColor }} />
           {/* The models scroll in their own list; the options sit under it, outside any scroll view. */}
           <View layout={{ flex: 1 }}>
             <View layout={{ flex: 1 }}>
@@ -1166,20 +1143,6 @@ function ModelPickerContent() {
               <OptionsCardView state={optionsState} bottomInset={bottomInset} />
             ) : null}
           </View>
-          {insets.top > 0 ? (
-            <View
-              isUserInteractionEnabled={false}
-              layout={{ position: "absolute", left: 0, right: 0, top: 0, height: insets.top }}
-              style={{
-                background: {
-                  type: "linear-gradient",
-                  colors: [theme.screen, theme.screenClear],
-                  locations: [Math.max(0, 1 - SEARCH_FADE / insets.top), 1],
-                  ...fadeIn,
-                },
-              }}
-            />
-          ) : null}
           {bottomInset > 0 ? (
             <View
               isUserInteractionEnabled={false}

@@ -4,13 +4,14 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
+import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
 import type { ModelOption } from "../../lib/modelOptions";
 
-/** A row's margins, padding and favorite button: what the name and level cells do not get. */
-export const MODEL_ROW_FIXED_WIDTH = 16 + 10 + 40;
+/** A row's margins, padding, provider logo and favorite button: what the name and level cells do not get. */
+export const MODEL_ROW_FIXED_WIDTH = 16 + 10 + 24 + 40;
 
 export function ModelRow(props: {
   readonly option: ModelOption;
@@ -62,27 +63,36 @@ export function ModelRow(props: {
           .join(", ")}
         accessibilityRole="radio"
         accessibilityState={{ checked: props.selected, disabled }}
-        className="min-h-[48px] min-w-0 flex-1 justify-center py-1.5 pr-1 active:opacity-70"
+        className="min-h-[48px] min-w-0 flex-1 flex-row items-center gap-[8px] py-1.5 pr-1 active:opacity-70"
         disabled={disabled}
         onPress={props.onPress}
       >
-        <Text
-          className={cn(
-            "text-[15px] text-foreground",
-            props.selected ? "font-t3-semibold" : "font-t3-medium",
-          )}
-          numberOfLines={2}
-        >
-          {option.shortName ?? option.label}
-        </Text>
-        {subtitle ? (
-          <Text className="text-xs text-foreground-muted" numberOfLines={2}>
-            {subtitle}
+        {props.showProvider ? (
+          <ProviderIcon
+            provider={option.providerDriver}
+            iconUrl={option.providerIconUrl}
+            size={16}
+          />
+        ) : null}
+        <View className="min-w-0 flex-1">
+          <Text
+            className={cn(
+              "text-[15px] text-foreground",
+              props.selected ? "font-t3-semibold" : "font-t3-medium",
+            )}
+            numberOfLines={2}
+          >
+            {option.shortName ?? option.label}
           </Text>
-        ) : null}
-        {option.notice ? (
-          <Text className="text-xs text-foreground-muted">{option.notice}</Text>
-        ) : null}
+          {subtitle ? (
+            <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+              {subtitle}
+            </Text>
+          ) : null}
+          {option.notice ? (
+            <Text className="text-xs text-foreground-muted">{option.notice}</Text>
+          ) : null}
+        </View>
       </Pressable>
       {levels
         ? props.columns.map((column) => {
