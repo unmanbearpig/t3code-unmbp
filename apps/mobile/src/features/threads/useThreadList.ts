@@ -181,6 +181,8 @@ export function useThreadList(input: {
   readonly shelfPreferencesLoaded: boolean;
   readonly toggledGroupKeys?: ReadonlySet<string>;
   readonly workingShelfEnabled: boolean;
+  readonly doneThreadsFirst: boolean;
+  readonly attentionShelfExpanded: boolean;
   readonly workingShelfExpanded: boolean;
   readonly projectFolders?: ThreadListProjectFolders | null;
   readonly snoozedShelfExpanded: boolean;
@@ -200,11 +202,7 @@ export function useThreadList(input: {
     threadListInboxReturns.subscribe,
     threadListInboxReturns.getSnapshot,
   );
-  const inbox = useMemo(
-    () =>
-      observeInbox(workingShelfEnabled && projectFolders === null ? threads : null, inboxVersion),
-    [threads, workingShelfEnabled, projectFolders, inboxVersion],
-  );
+  const inbox = useMemo(() => observeInbox(threads, inboxVersion), [threads, inboxVersion]);
   // Section order does not depend on reorder permissions, so host readiness updates skip re-sorting.
   const orderedReorderSections = useMemo(
     () => ({
@@ -303,6 +301,8 @@ export function useThreadList(input: {
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
+        doneThreadsFirst: input.doneThreadsFirst,
+        attentionShelfExpanded: input.attentionShelfExpanded,
         workingShelfExpanded: input.workingShelfExpanded,
         projectFolders,
         inboxReturnAt: inbox.returnedAt,
@@ -337,6 +337,8 @@ export function useThreadList(input: {
       input.settledLimit,
       layoutTime,
       workingShelfEnabled,
+      input.doneThreadsFirst,
+      input.attentionShelfExpanded,
       input.workingShelfExpanded,
       projectFolders,
       inbox.returnedAt,
@@ -388,6 +390,8 @@ export function useThreadList(input: {
       items: layout.items,
       pendingTasks,
       projectFolders: layout.projectFolders,
+      attentionCount: layout.attentionCount,
+      attentionShelfExpanded: input.attentionShelfExpanded,
       workingCount: layout.workingCount,
       workingShelfExpanded: input.workingShelfExpanded,
       workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
@@ -410,6 +414,7 @@ export function useThreadList(input: {
   }, [
     layout,
     pendingTasks,
+    input.attentionShelfExpanded,
     input.workingShelfExpanded,
     input.snoozedShelfExpanded,
     input.settledShelfExpanded,

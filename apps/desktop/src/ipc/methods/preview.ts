@@ -35,6 +35,7 @@ import {
   DesktopSharesLoopbackInputSchema,
   DesktopPreviewWebviewConfigSchema,
   PreviewAnnotationSubmissionResultSchema,
+  DesktopLeaderConfig,
 } from "@t3tools/contracts/ipc";
 import { PreviewForwardedShortcut, MAX_KEYBINDINGS_COUNT } from "@t3tools/contracts/keybindings";
 import { PreviewCaptureFailure } from "@t3tools/contracts/previewCapture";
@@ -564,9 +565,20 @@ const saveRecording = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const configureLeader = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PREVIEW_LEADER_CONFIG_CHANNEL,
+  payload: DesktopLeaderConfig,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.preview.configureLeader")(function* (config) {
+    const manager = yield* PreviewManager.PreviewManager;
+    yield* manager.configureLeader(config);
+  }),
+});
+
 export const methods = [
   setForwardedShortcuts,
   updateAnnotationVoice,
+  configureLeader,
   createTab,
   closeTab,
   registerWebview,

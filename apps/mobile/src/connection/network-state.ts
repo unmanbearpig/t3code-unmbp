@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import type * as Network from "expo-network";
+import { traffic } from "../features/diagnostics/traffic-trace";
 import type { AppStateStatus } from "react-native";
 
 export interface RemovableSubscription {
@@ -72,6 +73,7 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
     const readOrder = ++order;
     let raw: Promise<Network.NetworkState>;
     try {
+      traffic?.mark("network.read", { order: readOrder });
       raw = adapter.getNetworkState();
     } catch (error) {
       return { order: readOrder, promise: Promise.reject(error) };
@@ -79,6 +81,12 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
 
     const promise = Promise.resolve(raw).then(
       (state) => {
+        traffic?.mark("network.result", {
+          order: readOrder,
+          type: state.type,
+          connected: state.isConnected,
+          reachable: state.isInternetReachable,
+        });
         if (inFlight?.promise === promise) {
           clearInFlight();
         }
@@ -112,6 +120,12 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
     if (needed && networkSubscription === null) {
       const subscription = adapter.addNetworkStateListener((state) => {
         const eventOrder = ++order;
+        traffic?.mark("network.changed", {
+          order: eventOrder,
+          type: state.type,
+          connected: state.isConnected,
+          reachable: state.isInternetReachable,
+        });
         latestResolved = { order: eventOrder, state };
         pendingForeground = null;
         clearInFlight();

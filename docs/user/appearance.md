@@ -8,6 +8,7 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
   - Open theme picker from anywhere: `Cmd+Option+A` (macOS) or `Ctrl+Alt+A` (Windows/Linux), or **Change theme** in the command palette.
   - Cycle System / Light / Dark: `Cmd+Option+Shift+A` (macOS) or `Ctrl+Alt+Shift+A` (Windows/Linux), or **Change appearance** in the command palette.
 - **Mobile**: Open **Settings → Appearance**. Mobile uses its own themes and text/code/terminal preferences and does not follow environment themes.
+  - Choose **unmbp** for pure black backgrounds in dark mode (including message bubbles, menus, and settings groups) and white backgrounds in light mode. Hover and selection colors remain visible.
   - On Android 12+, **Material You** pulls colors from your wallpaper (configurable separately for light and dark), and **Material You Layout** controls Material You shapes and spacing independently of the theme.
 
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
@@ -26,7 +27,7 @@ Turn on **Settings → Appearance → Render math** (per device) to render LaTeX
 
 ## Motion
 
-Sidebars, the right panel, and the terminal drawer open immediately by default. Adjust **Settings → Appearance → Panel animations** (0–400 ms) to enable transitions, unless OS reduced motion is enabled.
+On web and desktop, animations are off by default. Turn them on or off with **Settings → Appearance → Motion → Animations** (saved per client, applies immediately). Turning them off also stops animated indicators and makes navigation and scrolling instant. With animations on, adjust **Panel animations** (0–400 ms) to animate the sidebar, right panel, and terminal drawer, unless OS reduced motion is enabled.
 
 ## Custom themes
 

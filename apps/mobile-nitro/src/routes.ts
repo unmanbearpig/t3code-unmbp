@@ -469,9 +469,14 @@ export type SettingsRoutes = {
   ConnectOnboarding: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;
+  OverflowProjects: undefined;
   OverflowPullRequests: undefined;
   OverflowIssues: undefined;
   OverflowUsage: undefined;
+};
+
+export type ProjectsRoutes = {
+  Projects: undefined;
 };
 
 export type UsageRoutes = {
@@ -494,6 +499,7 @@ export type TabStackRoutes = {
 
 export type TabRoutes = {
   Chats: undefined;
+  ProjectsTab: undefined;
   PullRequests: undefined;
   IssuesTab: undefined;
   UsageTab: undefined;

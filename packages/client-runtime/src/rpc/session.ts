@@ -1,3 +1,4 @@
+import { utf8ByteLengthFast } from "../utf8.ts";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
@@ -64,6 +65,8 @@ import {
   withoutEnvironmentThemes,
 } from "../state/serverConfigProjection.ts";
 import { environmentMismatchError } from "../connection/errors.ts";
+import { ReconnectComparison, type SessionObservation } from "../connection/reconnectComparison.ts";
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import { recordServerClock } from "../clock.ts";
 import * as Persistence from "../platform/persistence.ts";
 
@@ -297,6 +300,8 @@ function withIdleOnlyClientPings(
 }
 
 export interface RpcSession {
+  readonly snapshotReuse?: boolean;
+  readonly comparison?: SessionObservation;
   readonly client: WsRpcProtocolClient;
   readonly initialConfig: Effect.Effect<ServerConfig, ConnectionAttemptError>;
   readonly subscribeServerConfig: (
@@ -452,11 +457,19 @@ function socketFailureLocation(via: "relay" | "direct") {
   return { hop: via === "relay" ? "tunnel" : "server", via } as const;
 }
 
+function frameSize(data: unknown) {
+  if (typeof data === "string") return { chars: data.length, utf8Bytes: utf8ByteLengthFast(data) };
+  if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) return { bytes: data.byteLength };
+  return {};
+}
+
 /** @public */
 export const make = Effect.fn("RpcSessionFactory.make")(function* (
   options: RpcSessionOptions = {},
 ) {
   const webSocketConstructor = yield* Socket.WebSocketConstructor;
+  const observer = yield* PerformanceTelemetry;
+  const comparison = yield* ReconnectComparison;
   const cacheStore = yield* Effect.serviceOption(Persistence.EnvironmentCacheStore);
   const keybindingsOverridesOnly =
     options.omitKeybindings !== true && options.keybindingsOverridesOnly === true;
@@ -521,20 +534,28 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
   };
 
   const connect = Effect.fnUntraced(function* (connection: PreparedConnection) {
+    const trace = observer?.trace?.(connection.environmentId, "socket");
     const serverConfigInput = serverConfigInputFor(connection.target);
     const sessionWireSubscriptionInput = normalizedSubscriptionInput(serverConfigInput);
-    const cachedConfigFiber = Option.isSome(cacheStore)
-      ? yield* cacheStore.value.loadServerConfig(connection.environmentId).pipe(
-          Effect.map((loaded) =>
-            Option.filter(
-              loaded,
-              (config) => config.environment.environmentId === connection.environmentId,
+    // The reconnect comparison's baseline arm reconnects without reusing cached snapshots.
+    const snapshotReuse = comparison?.mode(connection.environmentId) !== "baseline";
+    const observation = comparison?.observe(
+      connection.environmentId,
+      new URL(connection.httpBaseUrl).origin,
+    );
+    const cachedConfigFiber =
+      snapshotReuse && Option.isSome(cacheStore)
+        ? yield* cacheStore.value.loadServerConfig(connection.environmentId).pipe(
+            Effect.map((loaded) =>
+              Option.filter(
+                loaded,
+                (config) => config.environment.environmentId === connection.environmentId,
+              ),
             ),
-          ),
-          Effect.catch(() => Effect.succeedNone),
-          Effect.forkScoped({ startImmediately: true }),
-        )
-      : undefined;
+            Effect.catch(() => Effect.succeedNone),
+            Effect.forkScoped({ startImmediately: true }),
+          )
+        : undefined;
     const via = connection.target._tag === "RelayConnectionTarget" ? "relay" : "direct";
     yield* Effect.annotateCurrentSpan({
       "connection.environment.id": connection.environmentId,
@@ -580,8 +601,25 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     let inboundFrames = 0;
     const awaitingReply = yield* Latch.make();
     const countingWebSocketConstructor: typeof webSocketConstructor = (url, options) => {
+      trace?.("ws.connect", { via, snapshotReuse, origin: new URL(connection.httpBaseUrl).origin });
       const socket = webSocketConstructor(url, options);
-      socket.addEventListener("message", () => {
+      if (trace) {
+        // React Native tags the OkHttp upgrade request with this native socket ID.
+        if ("_socketId" in socket && typeof socket._socketId === "number") {
+          trace("ws.native", { nativeSocket: socket._socketId });
+        }
+        const send = socket.send.bind(socket);
+        socket.send = (data) => {
+          trace("ws.send", frameSize(data));
+          send(data);
+        };
+        socket.addEventListener("open", () => trace("ws.open"));
+        socket.addEventListener("error", () => trace("ws.error"));
+        socket.addEventListener("close", (event) => trace("ws.close", { code: event.code }));
+      }
+      observation?.socket();
+      socket.addEventListener("message", (event) => {
+        trace?.("ws.receive", frameSize(event.data));
         inboundFrames += 1;
         awaitingReply.closeUnsafe();
       });
@@ -631,6 +669,12 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           run: (clientId, handle) =>
             protocol.run(clientId, (message) =>
               Effect.suspend(() => {
+                trace?.("rpc.receive", {
+                  kind: message._tag,
+                  outcome: message._tag === "Exit" ? message.exit._tag : undefined,
+                  request: "requestId" in message ? String(message.requestId) : undefined,
+                  items: message._tag === "Chunk" ? message.values.length : undefined,
+                });
                 if (message._tag === "Chunk") {
                   const id = String(message.requestId);
                   if (!byteWindowedRequests.has(id) && !ackedChunksByRequest.has(id)) {
@@ -650,6 +694,19 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
           send: (clientId, request, transferables) =>
             Effect.suspend(() => {
               if (request._tag === "Request") {
+                trace?.("rpc.request", {
+                  request: String(request.id),
+                  method: request.tag,
+                  traceId: request.traceId,
+                  spanId: request.spanId,
+                  threadId:
+                    typeof request.payload === "object" &&
+                    request.payload !== null &&
+                    "threadId" in request.payload &&
+                    typeof request.payload.threadId === "string"
+                      ? request.payload.threadId
+                      : undefined,
+                });
                 awaitingReply.openUnsafe();
                 const id = String(request.id);
                 if (SOCKET_BYTE_WINDOWED_STREAMS.has(request.tag)) {
@@ -665,6 +722,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                 );
               }
               if (request._tag === "Interrupt") {
+                trace?.("rpc.interrupt", { request: String(request.requestId) });
                 const id = String(request.requestId);
                 byteWindowedRequests.delete(id);
                 ackedChunksByRequest.delete(id);
@@ -739,6 +797,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     // An interrupt while the session is not closing came from the server; it ends the subscription.
     let closingSession = false;
     let configRequestedAtMs = yield* Clock.currentTimeMillis;
+    // Catalogs a snapshotUnchanged reply let this session reuse; reported to diagnostics.
+    let reusedCatalogCount = 0;
     const openResolvedServerConfigStream = (
       input: ServerConfigSubscriptionInput,
       baselineConfig?: ServerConfig,
@@ -772,6 +832,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
                     return wireEvent;
                   }
                   const reconstructed = expandSnapshotUnchangedConfig(unchangedBaseline, wireEvent);
+                  reusedCatalogCount = reconstructed.providers.length;
                   wireProviders = reconstructed.providers;
                   wireSettings = reconstructed.settings;
                   return {
@@ -885,6 +946,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             : yield* Fiber.join(cachedConfigFiber);
         const baselineConfig = Option.getOrUndefined(cachedConfig);
         configRequestedAtMs = yield* Clock.currentTimeMillis;
+        observation?.catalogRequest(baselineConfig?.providers.length ?? 0);
         const initialInput: ServerConfigSubscriptionInput =
           baselineConfig === undefined
             ? serverConfigInput
@@ -950,12 +1012,17 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
             // before readiness so the first timers already use its clock.
             if (isInitialConfig) {
               const { serverTime } = event.config;
+              trace?.("config.ready", {
+                serverTimeMs: serverTime === undefined ? undefined : Date.parse(serverTime),
+                reusedCatalogCount,
+              });
               recordServerClock(connection.environmentId, {
                 serverTimeMs: serverTime === undefined ? undefined : Date.parse(serverTime),
                 requestedAtMs: configRequestedAtMs,
                 receivedAtMs: yield* Clock.currentTimeMillis,
               });
             }
+            if (isInitialConfig) observation?.config(event.config, reusedCatalogCount);
             yield* Deferred.succeed(initialConfigDeferred, event.config);
           }
         }),
@@ -1120,6 +1187,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     );
 
     return {
+      snapshotReuse,
+      ...(observation ? { comparison: observation } : {}),
       client: protocolClient,
       initialConfig,
       subscribeServerConfig,

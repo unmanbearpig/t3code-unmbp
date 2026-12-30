@@ -20,30 +20,36 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { foldLatinDiacritics } from "@t3tools/shared/path";
 import { msg, part, plural } from "gt-i18n";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useMemo, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { openNewChatWithDraft, openTabDetail } from "../../navigation/rootNavigation.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { type NewChatDraft, newChatDraftAtom, updateNewChat } from "../../state/newChat.ts";
+import {
+  beginNewChat,
+  type NewChatDraft,
+  newChatDraftAtom,
+  updateNewChat,
+} from "../../state/newChat.ts";
 import { readNewThreadProject } from "../../state/newThreadProject.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentServerConfigsAtom } from "../../state/threadList.ts";
-import { environmentThreadShells } from "../../state/threads.ts";
+import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { NavigationBar, useSearchField } from "../../ui/NavigationBar.tsx";
 import { middleEllipsis } from "../../ui/middleEllipsis.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, dismissKeyboard } from "../../ui/uikit.ts";
-import { useNewChatContext } from "./newChatContext.ts";
+import { newChatTargetsAtom, useNewChatContext } from "./newChatContext.ts";
 
 /**
  * apps/mobile's getProjectScopeSelectionTarget: the group's open copy on a connected environment,
@@ -121,16 +127,30 @@ function PickerRow(props: {
   return props.disabled === true ? row : <Pressable onPress={props.onPress}>{row}</Pressable>;
 }
 
-function ProjectPicker(props: { readonly draft: NewChatDraft }) {
+/** The searchable project groups, last used first, with "No project" above them. */
+function ProjectList(props: {
+  /** Where "No project" starts and which copy of a project wins; null takes any connected machine. */
+  readonly environmentId: EnvironmentId | null;
+  readonly query: string;
+  readonly onPick: (target: Partial<Omit<NewChatDraft, "threadId">>) => void;
+  readonly onAddProject: () => void;
+}) {
+  const { environmentId, query, onPick } = props;
   const theme = useTheme();
   const m = useMessages();
-  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  const context = useNewChatContext(props.draft);
-  const { allProjects, environmentId, targets } = context;
+  const navigation = useNavigation();
+  const allProjects = useAtomValue(environmentProjects.projectsAtom);
+  const targets = useAtomValue(newChatTargetsAtom);
   const threads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
   const serverConfigs = useAtomValue(environmentServerConfigsAtom);
   const projectGroupingMode = useAtomValue(preferencesAtom, (p) => p.projectGroupingMode);
-  const [query, setQuery] = useState("");
+  const scratchTargets = targets.filter(
+    (target) =>
+      (environmentId === null || target.environmentId === environmentId) &&
+      (serverConfigs.get(target.environmentId)?.scratchWorkspaceRoot ?? null) !== null,
+  );
+  const scratchTarget = scratchTargets.find((target) => target.connected) ?? scratchTargets[0];
+  const scratchReady = scratchTarget?.connected === true;
   // A scratch folder still being created must not land after another choice or after leaving.
   const pendingScratchRef = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -190,42 +210,41 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
 
   const addProject = () => {
     dismissKeyboard();
-    navigation.push("AddProject", environmentId === null ? undefined : { environmentId });
+    props.onAddProject();
   };
   const choose = (picked: EnvironmentProject) => {
     const project = readNewThreadProject(picked);
     pendingScratchRef.current?.abort();
     pendingScratchRef.current = null;
     dismissKeyboard();
-    updateNewChat({
+    onPick({
       environmentId: project.environmentId,
       projectId: project.id,
       baseBranch: null,
       repositories: null,
     });
-    navigation.goBack();
   };
   const startScratch = async () => {
     if (
-      environmentId === null ||
-      !context.scratchReady ||
+      scratchTarget === undefined ||
+      !scratchReady ||
       !navigation.isFocused() ||
-      pendingScratchRef.current !== null ||
-      appAtomRegistry.get(newChatDraftAtom) !== props.draft
+      pendingScratchRef.current !== null
     ) {
       return;
     }
+    const draft = appAtomRegistry.get(newChatDraftAtom);
     const request = new AbortController();
     pendingScratchRef.current = request;
     const result = await runAtomCommand(
       appAtomRegistry,
       projectEnvironment.openScratch,
-      { environmentId, input: {} },
+      { environmentId: scratchTarget.environmentId, input: {} },
       { reportFailure: false, signal: request.signal },
     );
     if (request.signal.aborted || pendingScratchRef.current !== request) return;
     pendingScratchRef.current = null;
-    if (!navigation.isFocused() || appAtomRegistry.get(newChatDraftAtom) !== props.draft) return;
+    if (!navigation.isFocused() || appAtomRegistry.get(newChatDraftAtom) !== draft) return;
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         alert(
@@ -236,113 +255,170 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
       }
       return;
     }
-    updateNewChat({
+    onPick({
       environmentId: result.value.environmentId,
       projectId: result.value.id,
       workspaceMode: "local",
       baseBranch: null,
       repositories: null,
     });
-    navigation.goBack();
   };
 
   return (
-    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-      <NavigationBar
-        title={{ text: m(msg("Choose project")) }}
-        search={{ placeholder: m(msg("Search projects")), onChange: setQuery }}
-        {...(connected.size === 0
-          ? {}
-          : {
-              actions: {
-                items: [{ id: "add", title: m(msg("Add project")), systemImage: "plus" }],
-                onSelect: addProject,
-              },
-            })}
-      />
-      <ScrollPage gap={12} paddingTop={8} paddingBottom={36} paddingHorizontal={20}>
-        {context.scratchOffered && listed.length > 0 ? (
-          <GroupedSection key="scratch">
-            <PickerRow
-              leading={<Icon name="text.bubble" size={18} color={theme.iconMuted} />}
-              title={m(msg("No project"))}
-              subtitle={m(msg("Start a task without a project"))}
-              disabled={!context.scratchReady}
+    <ScrollPage gap={12} paddingTop={8} paddingBottom={36} paddingHorizontal={20}>
+      {scratchTarget !== undefined && listed.length > 0 ? (
+        <GroupedSection key="scratch">
+          <PickerRow
+            leading={<Icon name="text.bubble" size={18} color={theme.iconMuted} />}
+            title={m(msg("No project"))}
+            subtitle={m(msg("Start a task without a project"))}
+            disabled={!scratchReady}
+            onPress={() => void startScratch()}
+          />
+        </GroupedSection>
+      ) : null}
+      {listed.length === 0 ? (
+        <View
+          key="empty"
+          layout={{
+            alignItems: "center",
+            gap: 12,
+            padding: 24,
+            paddingTop: 32,
+            paddingBottom: 32,
+          }}
+          style={{ background: theme.groupedCard, cornerRadius: 24 }}
+        >
+          <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
+            {m(msg("No projects yet"))}
+          </Text>
+          {connected.size === 0 ? null : (
+            <Button label={m(msg("Add new project"))} tone="primary" onPress={addProject} />
+          )}
+          {scratchReady ? (
+            <Button
+              label={m(msg("Start without a project"))}
+              tone="secondary"
               onPress={() => void startScratch()}
             />
-          </GroupedSection>
-        ) : null}
-        {listed.length === 0 ? (
-          <View
-            key="empty"
-            layout={{
-              alignItems: "center",
-              gap: 12,
-              padding: 24,
-              paddingTop: 32,
-              paddingBottom: 32,
-            }}
-            style={{ background: theme.groupedCard, cornerRadius: 24 }}
-          >
-            <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
-              {m(msg("No projects yet"))}
-            </Text>
-            {connected.size === 0 ? null : (
-              <Button label={m(msg("Add new project"))} tone="primary" onPress={addProject} />
-            )}
-            {context.scratchReady ? (
-              <Button
-                label={m(msg("Start without a project"))}
-                tone="secondary"
-                onPress={() => void startScratch()}
+          ) : null}
+        </View>
+      ) : visible.length === 0 ? (
+        <View key="none" layout={{ alignItems: "center", gap: 8, padding: 24, paddingTop: 32 }}>
+          <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
+            {m(msg("No matching projects"))}
+          </Text>
+          <Text fontSize={14} color={theme.muted} numberOfLines={0}>
+            {m(msg("Try a different project name or workspace path."))}
+          </Text>
+        </View>
+      ) : (
+        <GroupedSection key="projects">
+          {visible.map((scope) => {
+            const project = selectionTarget(scope, environmentId, connected);
+            return (
+              <PickerRow
+                key={scope.key}
+                leading={
+                  <ProjectFavicon
+                    environmentId={scope.representative.environmentId}
+                    projectTitle={scope.representative.title}
+                    workspaceRoot={scope.representative.workspaceRoot}
+                    faviconPath={scope.representative.faviconPath}
+                    projectIcon={scope.representative.projectIcon}
+                    size={20}
+                  />
+                }
+                title={scope.title}
+                subtitle={
+                  scope.projects.length > 1
+                    ? m(
+                        msg`${plural(
+                          { count: scope.projects.length },
+                          { other: part`${{ count: scope.projects.length }} workspaces` },
+                        )}`,
+                      )
+                    : project.workspaceRoot
+                }
+                onPress={() => choose(project)}
               />
-            ) : null}
-          </View>
-        ) : visible.length === 0 ? (
-          <View key="none" layout={{ alignItems: "center", gap: 8, padding: 24, paddingTop: 32 }}>
-            <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
-              {m(msg("No matching projects"))}
-            </Text>
-            <Text fontSize={14} color={theme.muted} numberOfLines={0}>
-              {m(msg("Try a different project name or workspace path."))}
-            </Text>
-          </View>
-        ) : (
-          <GroupedSection key="projects">
-            {visible.map((scope) => {
-              const project = selectionTarget(scope, environmentId, connected);
-              return (
-                <PickerRow
-                  key={scope.key}
-                  leading={
-                    <ProjectFavicon
-                      environmentId={scope.representative.environmentId}
-                      projectTitle={scope.representative.title}
-                      workspaceRoot={scope.representative.workspaceRoot}
-                      faviconPath={scope.representative.faviconPath}
-                      projectIcon={scope.representative.projectIcon}
-                      size={20}
-                    />
-                  }
-                  title={scope.title}
-                  subtitle={
-                    scope.projects.length > 1
-                      ? m(
-                          msg`${plural(
-                            { count: scope.projects.length },
-                            { other: part`${{ count: scope.projects.length }} workspaces` },
-                          )}`,
-                        )
-                      : project.workspaceRoot
-                  }
-                  onPress={() => choose(project)}
-                />
-              );
-            })}
-          </GroupedSection>
-        )}
-      </ScrollPage>
+            );
+          })}
+        </GroupedSection>
+      )}
+    </ScrollPage>
+  );
+}
+
+function ProjectListScreen(props: {
+  readonly title: string;
+  readonly environmentId: EnvironmentId | null;
+  readonly tabRoot?: boolean;
+  readonly onPick: ComponentProps<typeof ProjectList>["onPick"];
+  readonly onAddProject: () => void;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const connected = useAtomValue(newChatTargetsAtom, (targets) =>
+    targets.some((target) => target.connected),
+  );
+  const [query, setQuery] = useState("");
+  const searchField = useSearchField();
+  return (
+    <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+      <NavigationBar
+        title={{ text: props.title }}
+        railCompose={props.tabRoot === true}
+        search={{
+          placeholder: m(msg("Search projects")),
+          onChange: setQuery,
+          field: searchField,
+        }}
+        {...(connected
+          ? {
+              actions: {
+                items: [{ id: "add", title: m(msg("Add project")), systemImage: "plus" }],
+                onSelect: () => {
+                  dismissKeyboard();
+                  props.onAddProject();
+                },
+              },
+            }
+          : {})}
+      />
+      <ProjectList
+        environmentId={props.environmentId}
+        query={query}
+        onPick={(target) => {
+          // The tab stays mounted, so the next visit starts from the full list.
+          if (props.tabRoot === true && query !== "") {
+            searchField.setText("");
+            setQuery("");
+          }
+          props.onPick(target);
+        }}
+        onAddProject={props.onAddProject}
+      />
     </View>
+  );
+}
+
+function ProjectPicker(props: { readonly draft: NewChatDraft }) {
+  const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const { environmentId } = useNewChatContext(props.draft);
+  return (
+    <ProjectListScreen
+      title={m(msg("Choose project"))}
+      environmentId={environmentId}
+      onPick={(target) => {
+        updateNewChat(target);
+        navigation.goBack();
+      }}
+      onAddProject={() =>
+        navigation.push("AddProject", environmentId === null ? undefined : { environmentId })
+      }
+    />
   );
 }
 
@@ -350,4 +426,22 @@ function ProjectPicker(props: { readonly draft: NewChatDraft }) {
 export function NewChatProjectScreen() {
   const draft = useAtomValue(newChatDraftAtom);
   return draft === null ? null : <ProjectPicker draft={draft} />;
+}
+
+/** The Projects tab: the same list, where picking a project opens a new thread in it. */
+export function ProjectsTabScreen() {
+  const m = useMessages();
+  return (
+    <ProjectListScreen
+      title={m(msg("Projects"))}
+      environmentId={null}
+      tabRoot
+      onPick={(target) => {
+        beginNewChat();
+        updateNewChat(target);
+        openNewChatWithDraft();
+      }}
+      onAddProject={() => openTabDetail("Chats", "AddProject")}
+    />
+  );
 }

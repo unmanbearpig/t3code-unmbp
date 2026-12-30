@@ -121,6 +121,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetWrappedHistory]: "server",
   [WS_METHODS.serverRefreshUsageRates]: "server",
   [WS_METHODS.serverSignalProcess]: "server",
+  [WS_METHODS.serverRecordReconnectComparison]: "server",
   [WS_METHODS.serverReportClientActivity]: "server",
   [WS_METHODS.workflowsSubscribe]: "workflows",
   [WS_METHODS.workflowsCounts]: "workflows",
@@ -342,7 +343,7 @@ export const makeRpcInstrumentationLayer = (client: {
       : {}),
     ...(client.surface === undefined ? {} : { "t3.client.surface": client.surface }),
   };
-  return Layer.succeed(RpcInstrumentation)((effect, { rpc, payload }) => {
+  return Layer.succeed(RpcInstrumentation)((effect, { rpc, payload, requestId }) => {
     const method = rpc._tag;
     // Open for minutes by design, so it would only skew the timings.
     if ((payload as { ahead?: boolean } | undefined)?.ahead) return effect;
@@ -367,6 +368,12 @@ export const makeRpcInstrumentationLayer = (client: {
             }),
             attributes: {
               ...connectionAttributes,
+              ...(Option.isSome(connection)
+                ? {
+                    "rpc.socket_trace_id": connection.value.traceId,
+                    "rpc.request_id": String(requestId),
+                  }
+                : {}),
               "rpc.method": method,
               "rpc.aggregate": RPC_AGGREGATES[method as WsRpcMethod],
             },

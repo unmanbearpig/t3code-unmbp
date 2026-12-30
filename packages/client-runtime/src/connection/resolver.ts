@@ -1,3 +1,4 @@
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
@@ -275,6 +276,8 @@ export const make = Effect.gen(function* () {
       "connection.environment.id": target.environmentId,
       "connection.target.kind": target._tag,
     });
+    const trace = (yield* PerformanceTelemetry)?.trace?.(target.environmentId, "connection");
+    trace?.("authorization.start", { kind: target._tag });
     return yield* (() => {
       switch (target._tag) {
         case "PrimaryConnectionTarget":
@@ -293,7 +296,12 @@ export const make = Effect.gen(function* () {
     target: ConnectionTarget,
     authorized: Omit<PreparedConnection, "target">,
   ) {
+    const trace = (yield* PerformanceTelemetry)?.trace?.(target.environmentId, "connection");
     const { descriptor: authorizedDescriptor, ...prepared } = authorized;
+    trace?.("authorization.ready", {
+      origin: new URL(prepared.httpBaseUrl).origin,
+      hasDescriptor: authorizedDescriptor !== undefined,
+    });
     const descriptor =
       authorizedDescriptor ??
       (yield* fetchRemoteEnvironmentDescriptor({
@@ -309,7 +317,9 @@ export const make = Effect.gen(function* () {
       });
     }
     // The descriptor fetch takes time, and the user can turn telemetry off during it.
+    trace?.("descriptor.ready");
     const socketUrl = yield* currentClientAnalyticsParams(prepared.socketUrl);
+    trace?.("socket.urlReady");
     return { prepared: { ...prepared, target, socketUrl }, descriptor };
   });
 

@@ -1,3 +1,4 @@
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import { AuthAccessTokenType, connectDeviceVerificationCode } from "@t3tools/contracts/auth";
@@ -11,8 +12,8 @@ import {
   exchangeRemoteDpopAccessToken,
   type RemoteEnvironmentAuthError,
   resolveDirectBearerWebSocketConnection,
-  resolveDirectDpopWebSocketConnection,
   resolveRemoteDpopWebSocketConnectionUrl,
+  resolveDirectDpopWebSocketConnection,
   resolveRemoteWebSocketConnectionUrl,
 } from "./remote.ts";
 import {
@@ -143,6 +144,15 @@ export class RemoteEnvironmentAuthorization extends Context.Service<
       keepsItsHost: boolean,
     ) => Effect.Effect<void>;
     /**
+     * Records the descriptor a connected host reported, or that a connect to it failed. The next
+     * connect to a recorded HTTPS host opens its socket without the requests that lead up to it.
+     * A failure returns to those requests, which renew credentials and explain refusals.
+     */
+    readonly rememberConnectedHost: (
+      httpBaseUrl: string,
+      descriptor: Option.Option<ExecutionEnvironmentDescriptor>,
+    ) => Effect.Effect<void>;
+    /**
      * Renews a live socket's token before it expires, so the server moves the
      * socket to the new session instead of closing it. Runs until interrupted.
      */
@@ -262,6 +272,8 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     { readonly descriptor: ExecutionEnvironmentDescriptor; readonly at: bigint }
   >();
 
+  const connectedHosts = new Map<string, ExecutionEnvironmentDescriptor>();
+
   /**
    * A saved LAN address can belong to another machine on a different network.
    */
@@ -273,6 +285,14 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     }) {
       const checked = checkedDescriptors.get(input.httpBaseUrl);
       checkedDescriptors.delete(input.httpBaseUrl);
+      const connected = connectedHosts.get(input.httpBaseUrl);
+      if (
+        checked === undefined &&
+        connected !== undefined &&
+        connected.environmentId === input.expectedEnvironmentId
+      ) {
+        return connected;
+      }
       // A remembered mismatch still reads again, so a host that answers for the
       // right environment a moment later is not blocked.
       const descriptor =
@@ -717,9 +737,12 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           token.accessToken !== input.rejectedAccessToken,
       );
     });
+    const trace = (yield* PerformanceTelemetry)?.trace?.(input.expectedEnvironmentId, "connection");
+    trace?.("token.wait");
     const selected = yield* tokenLock.withPermits(1)(
       Effect.gen(function* () {
         yield* assertSession(identity);
+        trace?.("token.acquired");
         const cached = yield* readUsableToken;
         if (Option.isSome(cached)) {
           tokenOwners.set(input.expectedEnvironmentId, {
@@ -828,7 +851,9 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     yield* Effect.annotateCurrentSpan({
       "connection.remote_token_cache": selected.fromCache ? "hit" : "miss",
     });
+    trace?.("token.selected", { cached: selected.fromCache });
     const issued = yield* selected.issued;
+    trace?.("token.ready");
     yield* assertSession(identity);
     return { ...issued, fromCache: selected.fromCache, identity };
   });
@@ -838,10 +863,14 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     connection: DirectDpopConnection,
     rejectedAccessToken?: string,
   ) {
+    const trace = (yield* PerformanceTelemetry)?.trace?.(connection.connectionId, "credential");
+    trace?.("credential.wait");
     return yield* directTokenLocks.withLock(
       connection.connectionId,
       Effect.gen(function* () {
+        trace?.("credential.acquired");
         const stored = yield* credentials.get(connection.connectionId);
+        trace?.("credential.read");
         if (Option.isNone(stored) || stored.value._tag !== "DpopConnectionCredential") {
           return yield* credentialMissingError(connection.connectionId);
         }
@@ -877,7 +906,9 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           accessToken: access.access_token,
           expiresAtEpochMs: (yield* Clock.currentTimeMillis) + access.expires_in * 1_000,
         });
+        trace?.("credential.renewed");
         yield* credentials.put(connection.connectionId, renewed);
+        trace?.("credential.saved");
         return renewed;
       }),
     );
@@ -922,11 +953,20 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
     function* (
       input: Parameters<RemoteEnvironmentAuthorization["Service"]["authorizeDirectDpop"]>[0],
     ) {
+      const trace = (yield* PerformanceTelemetry)?.trace?.(
+        input.expectedEnvironmentId,
+        "connection",
+      );
+      trace?.("endpoint.verify", {
+        connectionId: input.connectionId,
+        origin: new URL(input.httpBaseUrl).origin,
+      });
       const descriptor = yield* verifyDirectEndpoint({
         expectedEnvironmentId: input.expectedEnvironmentId,
         httpBaseUrl: input.httpBaseUrl,
         connectionMethod: "direct",
       });
+      trace?.("endpoint.verified");
       const connection = { connectionId: input.connectionId, httpBaseUrl: input.httpBaseUrl };
       const minted = yield* directDpopToken(connection);
       const authorized = (
@@ -1117,6 +1157,20 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       checkedDescriptors.set(httpBaseUrl, {
         descriptor: descriptor.value,
         at: yield* Clock.monotonicTimeNanos,
+      });
+    }),
+    rememberConnectedHost: Effect.fnUntraced(function* (httpBaseUrl, descriptor) {
+      yield* Effect.sync(() => {
+        // Only TLS proves that the same machine still answers at the address.
+        if (
+          options.directWebSocketHeaders === true &&
+          Option.isSome(descriptor) &&
+          httpBaseUrl.startsWith("https:")
+        ) {
+          connectedHosts.set(httpBaseUrl, descriptor.value);
+        } else {
+          connectedHosts.delete(httpBaseUrl);
+        }
       });
     }),
     authorizeDpop: Effect.fn("environment.authorization")(function (input) {

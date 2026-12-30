@@ -38,6 +38,7 @@ import {
   WorktreeSubmodules,
 } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
+import { ExternalTerminalId } from "./externalTerminal.ts";
 import {
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
@@ -431,6 +432,16 @@ export const VoiceTranscriptionDestination = Schema.Union([
   }),
 ]);
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
+export const LeaderShortcut = KeybindingShortcut.check(
+  Schema.makeFilter(
+    (shortcut) =>
+      shortcut.ctrlKey ||
+      shortcut.metaKey ||
+      shortcut.altKey ||
+      shortcut.modKey ||
+      "A leader trigger requires Ctrl, Meta, Alt, or Mod.",
+  ),
+);
 
 export const TelemetryTier = Schema.Literals(["off", "minimal", "full"]);
 export type TelemetryTier = typeof TelemetryTier.Type;
@@ -463,6 +474,21 @@ const SavedTelemetryTier = Schema.Unknown.pipe(
 );
 
 export const ClientSettingsSchema = Schema.Struct({
+  leaderShortcut: Schema.NullOr(LeaderShortcut).pipe(
+    Schema.withDecodingDefault(
+      Effect.succeed({
+        key: ".",
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        modKey: false,
+      }),
+    ),
+  ),
+  externalTerminal: ExternalTerminalId.pipe(
+    Schema.withDecodingDefault(Effect.succeed("foot" as const)),
+  ),
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
@@ -488,6 +514,7 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_APPEARANCE_CONTRAST)),
   ),
   // Zero avoids per-frame layout work from width/height transitions.
+  disableAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   panelAnimationDurationMs: PanelAnimationDurationMs.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PANEL_ANIMATION_DURATION_MS)),
   ),
@@ -596,6 +623,9 @@ export const ClientSettingsSchema = Schema.Struct({
   pullRequestLinksOpenInApp: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
   composerRichTextEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  composerEmacsEditingEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   sendShortcut: Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("enter")),
   ),
@@ -648,6 +678,8 @@ export const ClientSettingsSchema = Schema.Struct({
   // When `sidebarRowLayout` last changed here or by an agent; only newer agent sets apply.
   sidebarRowLayoutSetAt: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarDoneThreadsFirst: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarThreadGroupTint: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
   ),
@@ -1494,6 +1526,20 @@ export const StorageCleanupReport = Schema.Struct({
 });
 export type StorageCleanupReport = typeof StorageCleanupReport.Type;
 
+/**
+ * Outbound attention hook: on each change of a thread's attention state, POST JSON to
+ * `urls` and/or run `command` with the JSON on stdin. See docs/user/attention-hook.md.
+ */
+export const AttentionHookSettings = Schema.Struct({
+  urls: Schema.Array(TrimmedNonEmptyString).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  command: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  machine: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  repeatSeconds: Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3600 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(60)),
+  ),
+});
+export type AttentionHookSettings = typeof AttentionHookSettings.Type;
+
 export const StorageCleanupSettings = Schema.Struct({
   worktreeKeepWhen: WorktreeKeepWhen.pipe(
     Schema.withDecodingDefault(Effect.succeed("uncommitted-changes")),
@@ -1554,6 +1600,9 @@ export const ServerSettings = Schema.Struct({
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
+  ),
+  attentionHook: AttentionHookSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(AttentionHookSettings)({}))),
   ),
 
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
@@ -1871,6 +1920,7 @@ const ENCODED_DEFAULT_SERVER_SETTINGS = encodeServerSettingsJson(
 
 const SPARSE_NESTED_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "storageCleanup",
+  "attentionHook",
   "agentFeedback",
   "cloudSpeechCredentials",
   "observability",
@@ -2376,6 +2426,16 @@ export const ServerSettingsPatch = Schema.Struct({
         }),
       ]),
     ),
+  ),
+  attentionHook: Schema.optionalKey(
+    Schema.Struct({
+      urls: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+      command: Schema.optionalKey(TrimmedString),
+      machine: Schema.optionalKey(TrimmedString),
+      repeatSeconds: Schema.optionalKey(
+        Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 3600 })),
+      ),
+    }),
   ),
   storageCleanup: Schema.optionalKey(
     Schema.Struct({

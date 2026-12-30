@@ -56,6 +56,7 @@ import {
 import { installAgentThreadRowLayout } from "./features/threads/agentThreadRowLayout";
 import { RootStack, rootPathnameFromState, workspaceLocationFromState } from "./Stack";
 import { I18nProvider } from "./i18n/I18nProvider";
+import { traffic } from "./features/diagnostics/traffic-trace";
 import { appAtomRegistry } from "./state/atom-registry";
 import {
   moveComposerDraftContent,
@@ -66,6 +67,9 @@ import {
   environmentThreadShells,
   appOpenedAtAtom,
   foregroundReturnsAtom,
+  steadyShellsHoldingAtom,
+  syncingThreadsEnvironmentIdsAtom,
+  staleThreadRowEnvironmentIdsAtom,
   installIdleThreadPages,
   threadEnvironment,
 } from "./state/threads";
@@ -298,6 +302,19 @@ const appServiceDisposers = [
   installPermissionUpdateNotice(),
   installThreadOutboxDelivery(),
   installIdleThreadPages(),
+  ...(traffic
+    ? [
+        appAtomRegistry.subscribe(steadyShellsHoldingAtom, (holding) =>
+          traffic?.mark("list.holding", { holding }),
+        ),
+        appAtomRegistry.subscribe(syncingThreadsEnvironmentIdsAtom, (ids) =>
+          traffic?.mark("list.syncing", { hosts: ids.size }),
+        ),
+        appAtomRegistry.subscribe(staleThreadRowEnvironmentIdsAtom, (ids) =>
+          traffic?.mark("list.stale", { hosts: ids.size }),
+        ),
+      ]
+    : []),
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),

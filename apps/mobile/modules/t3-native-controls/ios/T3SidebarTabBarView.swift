@@ -49,7 +49,7 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   private lazy var tabBarTrailing = tabBar.trailingAnchor.constraint(equalTo: trailingAnchor)
   private var itemsByTab: [String: UITabBarItem] = [:]
   private let disabledPointerInteractions = NSHashTable<UIPointerInteraction>.weakObjects()
-  var tabs = ["threads", "pullRequests", "issues", "usage", "settings"] {
+  var tabs = ["threads", "projects", "pullRequests", "issues", "usage", "settings"] {
     didSet { if tabs != oldValue { updateItems() } }
   }
   var selectedTab = "threads" { didSet { updateSelection() } }
@@ -131,10 +131,10 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     let pullRequestIcon = UIImage(named: "pull-request", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let issueIcon = UIImage(named: "issue", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate)
     let symbols = [
-      "threads": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted",
+      "threads": "text.bubble", "projects": "folder", "workflows": "point.3.connected.trianglepath.dotted",
       "usage": "chart.bar.xaxis", "settings": "gearshape",
     ]
-    for tab in ["threads", "pullRequests", "issues", "workflows", "usage", "settings"] {
+    for tab in ["threads", "projects", "pullRequests", "issues", "workflows", "usage", "settings"] {
       let icon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : UIImage(systemName: symbols[tab] ?? "circle")
       let item = UITabBarItem(title: nil, image: tabIcon(icon), tag: 0)
       item.accessibilityIdentifier = "workspace-tab-\(tab)"

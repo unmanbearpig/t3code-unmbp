@@ -995,6 +995,8 @@ describe("Spec: Environment Shell Synchronization", () => {
             knownProjectIdentities: "identities-1",
             ...SHELL_WIRE_FLAGS,
             requestCompletionMarker: true,
+            // The fork resumes with a hash of the projects it already holds.
+            projectsRevision: expect.any(String),
           },
         }),
         Shell.push(box, Shell.synced()),
@@ -1051,6 +1053,8 @@ describe("Spec: Environment Shell Synchronization", () => {
             ...FAMILY_FLAGS,
             ...SHELL_WIRE_FLAGS,
             requestCompletionMarker: true,
+            // The fork resumes with a hash of the projects it already holds.
+            projectsRevision: expect.any(String),
           },
         }),
         Shell.push(relay, Shell.synced()),

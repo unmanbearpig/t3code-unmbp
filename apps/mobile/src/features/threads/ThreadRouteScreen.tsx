@@ -1,3 +1,4 @@
+import { traffic } from "../diagnostics/traffic-trace";
 import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
@@ -28,6 +29,7 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -535,6 +537,18 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   }
   const routeThreadShown = selectedThread !== null && selectedThreadKey === routeThreadKey;
   const focused = useIsFocused();
+  const traceTitle = routeThreadShown ? selectedThread.title : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- include navigation and cached/live commits in the diagnostic timeline
+  useLayoutEffect(() => {
+    traffic?.mark("thread.commit", {
+      environmentId,
+      threadId: threadIdRaw,
+      focused,
+      shown: routeThreadShown,
+      status: detailStatus,
+      title: traceTitle,
+    });
+  }, [environmentId, threadIdRaw, focused, routeThreadShown, detailStatus, traceTitle]);
   const reopening =
     routeName === "Thread" &&
     !props.inspectorPresentation &&
@@ -1503,6 +1517,7 @@ function ThreadRouteContent(
             detailDeleted: props.detailStatus === "deleted",
             connectionState: routeConnectionState,
             resolve: m,
+            connectionError: routeConnectionError,
           },
           m,
         );

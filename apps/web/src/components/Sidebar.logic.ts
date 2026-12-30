@@ -2,9 +2,13 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
+  settleWaitsForWork,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
-import { type ThreadListSection } from "@t3tools/client-runtime/state/thread-list";
+import {
+  type ThreadListHomeSection,
+  type ThreadListSection,
+} from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -12,6 +16,7 @@ import {
   type ThreadListStatusInput,
   waitsOnlyOnUserAction,
 } from "@t3tools/client-runtime/state/thread-status";
+import { isFiledAsSettled } from "@t3tools/client-runtime/state/thread-settled";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
@@ -67,13 +72,17 @@ export function shouldNavigateAfterThreadPark(input: {
   readonly currentThreadKey: string | null;
   readonly action: "settle" | "snooze";
   readonly now: string;
-  readonly thread: (ThreadSnoozeShell & Pick<SidebarThreadSummary, "settledOverride">) | null;
+  readonly thread:
+    | (ThreadSnoozeShell &
+        Pick<SidebarThreadSummary, "settledOverride"> &
+        Partial<Pick<SidebarThreadSummary, "settleWhenIdleAt">>)
+    | null;
 }): boolean {
   return (
     input.threadKey === input.currentThreadKey &&
     input.thread !== null &&
     (input.action === "settle"
-      ? input.thread.settledOverride === "settled"
+      ? isFiledAsSettled(input.thread)
       : effectiveSnoozed(input.thread, { now: input.now }))
   );
 }
@@ -209,6 +218,7 @@ export type SidebarSection = ThreadListSection;
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
 export type SidebarListMarker =
+  | "attention-header"
   | "pinned-header"
   | "active-placeholder"
   | "settled-placeholder"
@@ -245,8 +255,11 @@ export function sidebarListItemId(item: SidebarListItem): string {
   return item.kind === "marker" ? sidebarMarkerId(item.marker) : item.key;
 }
 
-function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number): SidebarSection {
-  let section: SidebarSection = "pinned";
+function sectionAtSidebarSlot(
+  items: readonly SidebarListItem[],
+  index: number,
+): ThreadListHomeSection {
+  let section: ThreadListHomeSection = "pinned";
   for (let i = 0; i < index && i < items.length; i += 1) {
     const item = items[i]!;
     if (item.kind !== "marker") continue;
@@ -292,10 +305,14 @@ const hiddenIn = (item: SidebarListItem | undefined, group: string) =>
  * In Active, groups list above ungrouped threads, so a drop across that line returns null.
  */
 export function resolveSidebarDropTarget(
-  items: readonly SidebarListItem[],
+  listed: readonly SidebarListItem[],
   activeKey: string,
   overId: string,
 ): SidebarDropTarget | null {
+  // Need attention rows have their own order, so they neither move nor take a drop.
+  const items = listed.filter((item) =>
+    item.kind === "marker" ? item.marker !== "attention-header" : item.section !== "attention",
+  );
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
   const active = items[activeIndex];
@@ -766,19 +783,25 @@ export function applySidebarThreadDrop<
     | "snoozedUntil"
     | "settledAt"
     | "settledOverride"
+    | "settleWhenIdleAt"
     | "unsettledAt"
-  >,
+  > &
+    Partial<Pick<SidebarThreadSummary, "runtime" | "pendingBackgroundTasks">>,
 >(thread: T, section: "pinned" | "active" | "settled", now: string, orderKey?: string): T {
-  const wasSettled = thread.settledOverride === "settled";
-  const awake = { ...thread, snoozedAt: null, snoozedUntil: null };
+  const wasSettled = isFiledAsSettled(thread);
+  const awake = { ...thread, settleWhenIdleAt: null, snoozedAt: null, snoozedUntil: null };
   if (section === "settled") {
     return {
       ...awake,
       pinnedAt: null,
       pinOrderKey: null,
       activeOrderKey: null,
-      settledOverride: "settled",
-      settledAt: wasSettled ? (thread.settledAt ?? now) : now,
+      ...(settleWaitsForWork(thread.runtime?.status, thread.pendingBackgroundTasks)
+        ? { settleWhenIdleAt: thread.settleWhenIdleAt ?? now }
+        : {
+            settledOverride: "settled" as const,
+            settledAt: wasSettled ? (thread.settledAt ?? now) : (thread.settleWhenIdleAt ?? now),
+          }),
       unsettledAt: thread.activeOrderKey == null ? thread.unsettledAt : null,
     };
   }
@@ -1210,7 +1233,7 @@ export function groupSidebarThreadsByProject<
 
 export type SidebarTopStatusKind =
   | "approval"
-  | "done"
+  | "attention"
   | "failed"
   | "limited"
   | "input"

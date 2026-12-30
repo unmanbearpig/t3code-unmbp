@@ -249,6 +249,7 @@
     "./state/saved-drafts": "./src/state/savedDrafts.ts",
     "./state/thread-outbox": "./src/state/threadOutbox.ts",
     "./state/home-project-scopes": "./src/state/homeProjectScopes.ts",
+    "./state/recent-threads": "./src/state/recentThreads.ts",
     "./state/thread-order-hold": "./src/state/threadOrderHold.ts",
     "./state/thread-provider-instance": "./src/state/threadProviderInstance.ts",
     "./state/thread-order": "./src/state/threadOrder.ts",
@@ -348,7 +349,11 @@
     "./composer-editor/inline-context-references": "./src/composerEditor/inlineContextReferences.ts",
     "./composer-editor/selection": "./src/composerEditor/selection.ts",
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
-    "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts"
+    "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
+    "./prompt-cache": {
+      "types": "./src/promptCache.ts",
+      "default": "./src/promptCache.ts"
+    }
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",

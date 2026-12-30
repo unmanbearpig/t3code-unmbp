@@ -1,3 +1,4 @@
+import { traffic } from "../features/diagnostics/traffic-trace";
 import {
   ConnectionCatalogDocument,
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
@@ -120,10 +121,29 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
     return catalog;
   });
 
-  const read = lock.withPermits(1)(loadUnlocked());
+  let operationId = 0;
+  const withCatalogLock = <A, E, R>(operation: string, effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      const id = ++operationId;
+      traffic?.mark("catalog.wait", { operation, id });
+      return lock
+        .withPermit(
+          Effect.suspend(() => {
+            traffic?.mark("catalog.acquired", { operation, id });
+            return effect;
+          }),
+        )
+        .pipe(
+          Effect.onExit((exit) =>
+            Effect.sync(() => traffic?.mark("catalog.end", { operation, id, outcome: exit._tag })),
+          ),
+        );
+    });
+  const read = withCatalogLock("read", loadUnlocked());
   const update: CatalogStore["update"] = Effect.fn("mobile.connectionStorage.updateCatalog")(
     function* (transform) {
-      yield* lock.withPermits(1)(
+      yield* withCatalogLock(
+        "update",
         Effect.gen(function* () {
           const next = transform(yield* loadUnlocked());
           const encoded = yield* encodeCatalog(next);

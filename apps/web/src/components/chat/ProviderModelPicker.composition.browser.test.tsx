@@ -1,9 +1,12 @@
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { createModelCapabilities } from "@t3tools/shared/model";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
 
 import { OwnerWindowContext } from "../../lib/ownerWindow";
 import { act, render } from "../../../test/render";
@@ -13,7 +16,28 @@ import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+const levels = createModelCapabilities({
+  optionDescriptors: [
+    {
+      id: "reasoningEffort",
+      label: "Reasoning",
+      type: "select",
+      options: [
+        { id: "low", label: "Low" },
+        { id: "medium", label: "Medium", isDefault: true },
+        { id: "high", label: "High" },
+      ],
+    },
+  ],
+});
+
+function Picker({
+  keybindings = [],
+  onPickLevel,
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  onPickLevel?: (instanceId: string, model: string, level: string) => void;
+}) {
   const [model, setModel] = useState("original");
   return (
     <>
@@ -33,7 +57,12 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
             status: "ready",
             auth: { status: "authenticated" },
             checkedAt: "2026-01-01T00:00:00.000Z",
-            models: [],
+            models: ["original", "target"].map((slug) => ({
+              slug,
+              name: slug,
+              isCustom: false,
+              capabilities: levels,
+            })),
             slashCommands: [],
             skills: [],
           },
@@ -52,6 +81,12 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
         }
         settingLabel="Fallback model"
         onInstanceModelChange={(_, selected) => setModel(selected)}
+        {...(onPickLevel
+          ? {
+              modelOptions: null,
+              reasoning: { activeLevel: "low", promptNote: undefined, onPick: onPickLevel },
+            }
+          : {})}
       />
     </>
   );
@@ -138,4 +173,24 @@ it("locks background scroll on the owning pop-out window instead of the main win
   );
   expect(wheel(popout.document.body)).toBe(false);
   expect(popout.document.body.style.overflow).toBe("");
+});
+
+it("picks a model at a reasoning level from its row, by click or keyboard", async () => {
+  const onPickLevel = vi.fn();
+  await using screen = await render(<Picker onPickLevel={onPickLevel} />);
+  await userEvent.click(screen.getByRole("button", { name: /Fallback model/ }));
+  await expect
+    .element(page.getByRole("button", { name: "Original model, Low" }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  await userEvent.click(page.getByRole("button", { name: "Target model, High" }));
+  expect(onPickLevel).toHaveBeenLastCalledWith("codex", "target", "high");
+  // The level's own handler picks the model, so the row must not pick it a second time.
+  await expect.element(screen.getByLabelText("Selected model")).toHaveTextContent("original");
+
+  await userEvent.click(page.getByRole("combobox"));
+  await userEvent.keyboard("target{ArrowRight}");
+  await expect.element(page.getByRole("button", { name: "Target model, Medium" })).toHaveFocus();
+  await userEvent.keyboard("{ArrowLeft}{Enter}");
+  expect(onPickLevel).toHaveBeenLastCalledWith("codex", "target", "low");
 });

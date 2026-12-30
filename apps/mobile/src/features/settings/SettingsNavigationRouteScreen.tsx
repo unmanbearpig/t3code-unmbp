@@ -1,5 +1,4 @@
 import { useGT, useMessages } from "gt-react-native";
-import { OPTIONAL_NAVIGATION_ENTRIES } from "@t3tools/client-runtime/navigation-entries";
 import { useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
@@ -57,9 +56,7 @@ export function SettingsNavigationRouteScreen() {
         </Text>
         <SettingsSection title={customizable ? gt`Tab order` : gt`Navigation entries`}>
           {order
-            .filter(
-              (tab) => customizable || OPTIONAL_NAVIGATION_ENTRIES.some((entry) => entry === tab),
-            )
+            .filter((tab) => customizable || tab !== "threads")
             .map((tab, index) => (
               <View key={tab} className="flex-row items-center gap-3 px-4 py-3">
                 <SymbolView

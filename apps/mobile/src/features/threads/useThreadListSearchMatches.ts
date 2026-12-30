@@ -15,7 +15,8 @@ import type {
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { canLeadThreadList } from "@t3tools/client-runtime/state/thread-list";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
-import { useMemo, useState } from "react";
+import { traffic } from "../diagnostics/traffic-trace";
+import { useLayoutEffect, useMemo, useState } from "react";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";
 import { useThreadSearch } from "../../state/queries";
@@ -74,6 +75,10 @@ export function useThreadListSearchMatches(input: {
       : { projectIdsByEnvironment: groupProjectIdsByEnvironment(input.projectRefs) }),
     ...(environmentLabels === undefined ? {} : { environmentLabels }),
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- record search timing without the query contents
+  useLayoutEffect(() => {
+    traffic?.mark("list.search", { length: input.query.length, matches: search.matches.length });
+  }, [input.query, search.matches.length]);
   const hasMatches = search.matches.length > 0;
   const subjectByKey = useMemo(
     () =>

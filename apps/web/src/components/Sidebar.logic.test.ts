@@ -14,6 +14,7 @@ import {
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
 import {
+  applySidebarThreadDrop,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
   deleteSelectedThreadEntries,
@@ -25,7 +26,6 @@ import {
   sidebarMarkerId,
   planSidebarGroupMove,
   planSidebarThreadDrop,
-  applySidebarThreadDrop,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   shouldNavigateAfterThreadPark,
@@ -1077,6 +1077,7 @@ describe("applySidebarThreadDrop", () => {
       activeOrderKey: null,
       snoozedAt: null,
       snoozedUntil: null,
+      settleWhenIdleAt: null,
       settledAt: null,
       settledOverride: null,
       unsettledAt: null,

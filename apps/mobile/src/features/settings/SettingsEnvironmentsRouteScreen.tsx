@@ -22,7 +22,8 @@ import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { useConnectionController } from "../connection/useConnectionController";
-import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
+import { SwipeableScrollGateProvider } from "../home/thread-swipe-actions";
+import { useSwipeableScrollGate } from "../home/use-swipeable-scroll-gate";
 import {
   SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS,
   SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS,

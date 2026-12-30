@@ -95,6 +95,7 @@ const SETTINGS_ROUTE_ROW_ID: Readonly<
   Legal: "about",
   Archive: "archive",
   OverflowChats: "overflow-threads",
+  OverflowProjects: "overflow-projects",
   OverflowPullRequests: "overflow-pullRequests",
   OverflowIssues: "overflow-issues",
   OverflowUsage: "overflow-usage",

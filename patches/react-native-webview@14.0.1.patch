@@ -69,3 +69,49 @@ index 80c68034b193a47bedb56ca527352de9548e8ac6..1fac4b40c9f376a4f6d6b7fa60e4d247
      @Override
      protected void onSizeChanged(int w, int h, int ow, int oh) {
          super.onSizeChanged(w, h, ow, oh);
+diff --git a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
+--- a/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
++++ b/android/src/main/java/com/reactnativecommunity/webview/RNCWebViewClient.java
+@@ -35,6 +35,15 @@
+ import java.util.concurrent.atomic.AtomicReference;
+ 
+ public class RNCWebViewClient extends WebViewClient {
++    public static volatile WebViewClient trafficObserver;
++
++    @Override
++    public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
++        WebViewClient observer = trafficObserver;
++        if (observer != null) observer.shouldInterceptRequest(view, request);
++        return super.shouldInterceptRequest(view, request);
++    }
++
+     private static String TAG = "RNCWebViewClient";
+     protected static final int SHOULD_OVERRIDE_URL_LOADING_TIMEOUT = 250;
+ 
+@@ -49,6 +58,8 @@
+     @Override
+     public void onPageFinished(WebView webView, String url) {
+         super.onPageFinished(webView, url);
++        WebViewClient observer = trafficObserver;
++        if (observer != null) observer.onPageFinished(webView, url);
+         String cookies = CookieManager.getInstance().getCookie(url);
+         if (cookies != null) {
+             CookieManager.getInstance().flush();
+@@ -234,6 +245,8 @@
+             String failingUrl) {
+ 
+         super.onReceivedError(webView, errorCode, description, failingUrl);
++        WebViewClient observer = trafficObserver;
++        if (observer != null) observer.onReceivedError(webView, errorCode, description, failingUrl);
+         mLastLoadFailed = true;
+ 
+         // In case of an error JS side expect to get a finish event first, and then get an error event
+@@ -254,6 +267,8 @@
+             WebResourceRequest request,
+             WebResourceResponse errorResponse) {
+         super.onReceivedHttpError(webView, request, errorResponse);
++        WebViewClient observer = trafficObserver;
++        if (observer != null) observer.onReceivedHttpError(webView, request, errorResponse);
+ 
+         if (request.isForMainFrame()) {
+             WritableMap eventData = createWebViewEvent(webView, request.getUrl().toString());

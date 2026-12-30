@@ -3,6 +3,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as SplashScreen from "expo-splash-screen";
 import { Dimensions, Platform } from "react-native";
 
+import { traffic } from "./features/diagnostics/traffic-trace";
 import { environmentCatalog } from "./connection/catalog";
 import { prewarmDpopProofKeyPair } from "./features/cloud/dpop";
 import {
@@ -79,6 +80,7 @@ function startRememberedThreadPreopen(): () => void {
   return stop;
 }
 
+traffic?.mark("startup.mount");
 const startupDisposers = [
   // Mounts the connection catalog and fans out to each enabled environment's cached shell
   // and opening-session sync before App's UI module graph evaluates.
@@ -129,6 +131,7 @@ export function waitForEarlyStartup(): Promise<void> {
       if (settled) return;
       const catalog = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
       if (!catalog.isReady) return;
+      traffic?.mark("catalog.ready", { environments: catalog.entries.size });
       unsubCatalog?.();
       unsubCatalog = null;
       let hasEnabled = false;

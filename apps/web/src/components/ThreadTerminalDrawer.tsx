@@ -1,3 +1,4 @@
+import { prefersReducedMotion, subscribeAnimationPreference } from "~/lib/animationPreference";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -800,6 +801,8 @@ function TerminalSessionViewport({
       const setupFont = terminalFontRef.current;
       const terminalOptions = withLiveVisibility(visibleRef, {
         host: webGhosttyHost,
+        prefersReducedMotion,
+        subscribeAnimationPreference,
         theme: terminalThemeFromApp(mount),
         font: terminalFontOptions(setupFont.family, setupFont.size),
         onData: (data) => handleData(data),

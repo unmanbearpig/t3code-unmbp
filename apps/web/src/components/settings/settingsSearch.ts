@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
@@ -367,6 +368,13 @@ const SETTINGS_ROWS = [
     environmentOnly: true,
   },
   {
+    id: "external-terminal",
+    desktopOnly: true,
+    title: "External terminal",
+    to: "/settings/general",
+    searchTerms: ["foot kitty alacritty shell window project worktree"],
+  },
+  {
     id: "default-permissions",
     title: msg("Permissions"),
     to: "/settings/threads",
@@ -486,6 +494,12 @@ const SETTINGS_ROWS = [
       msg("Monospace font"),
       msg("typography family size monospace code blocks diffs file previews"),
     ],
+  },
+  {
+    id: "animations",
+    title: "Animations",
+    to: "/settings/appearance",
+    searchTerms: ["disable motion instant performance resources transitions reduce"],
   },
   {
     id: "terminal-font",
@@ -1022,6 +1036,12 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("composer rich text tiptap bold italic markdown styled wysiwyg")],
   },
   {
+    id: "composer-emacs-editing",
+    title: "Emacs / readline editing",
+    to: "/settings/general",
+    searchTerms: ["keyboard shortcuts ctrl control alt option movement kill yank composer"],
+  },
+  {
     id: "send-shortcut",
     title: msg("Send shortcut"),
     to: "/settings/chat",
@@ -1290,6 +1310,12 @@ const SETTINGS_ROWS = [
     title: msg("Keybindings"),
     to: "/settings/keybindings",
     searchTerms: [msg("keyboard shortcuts hotkeys commands bindings json")],
+  },
+  {
+    id: "leader-trigger",
+    title: "Leader trigger",
+    to: "/settings/keybindings",
+    searchTerms: ["leader prefix keyboard ctrl period sequence"],
   },
   ...KEYBINDING_SEARCH_ITEMS,
   {
