@@ -223,7 +223,15 @@
     "./threadFindBlockTags": "./src/threadFindBlockTags.ts",
     "./assistantInsights": "./src/assistantInsights.ts",
     "./hostRequest": "./src/hostRequest.ts",
-    "./turnFoldReplies": "./src/turnFoldReplies.ts"
+    "./turnFoldReplies": "./src/turnFoldReplies.ts",
+    "./reconnectSnapshots": {
+      "types": "./src/reconnectSnapshots.ts",
+      "import": "./src/reconnectSnapshots.ts"
+    },
+    "./leaderKey": {
+      "types": "./src/leaderKey.ts",
+      "import": "./src/leaderKey.ts"
+    }
   },
   "dependencies": {
     "@lezer/markdown": "1.8.3",

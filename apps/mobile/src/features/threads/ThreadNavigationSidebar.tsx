@@ -4,12 +4,14 @@ import {
   createListedThreadGroupsCache,
   createThreadGroupDestinationsCache,
 } from "@t3tools/client-runtime/state/thread-groups";
+import { appAtomRegistry } from "../../state/atom-registry";
 import {
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
   threadGroupHeadingPermissions,
   threadListRowsAreEqual,
 } from "@t3tools/client-runtime/state/thread-list";
+import { traffic } from "../diagnostics/traffic-trace";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
@@ -19,6 +21,9 @@ import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
 } from "../settings/appearance/AppearancePreferencesProvider";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { findNextActionableThread } from "@t3tools/client-runtime/state/thread-inbox";
+import { isFiledAsSettled } from "@t3tools/client-runtime/state/thread-settled";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -34,7 +39,7 @@ import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
-import { use, useMemo, useRef, useState } from "react";
+import { use, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -48,6 +53,7 @@ import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
 import {
+  environmentThreadShells,
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
@@ -89,7 +95,8 @@ import {
   resolveHomeProjectFilterScope,
   sortHomeProjectScopes,
 } from "../home/homeThreadList";
-import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
+import { SwipeableScrollGateProvider } from "../home/thread-swipe-actions";
+import { useSwipeableScrollGate } from "../home/use-swipeable-scroll-gate";
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useFabScroll } from "../home/FabScrollContext";
@@ -104,6 +111,7 @@ import {
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
+  ThreadListAttentionShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "./thread-list-items";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
@@ -324,6 +332,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
+    doneThreadsFirst,
+    toggleDoneThreadsFirst,
+    attentionShelfExpanded,
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
@@ -331,6 +342,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     toggleThreadGroup,
     toggleSettledShelf,
     toggleSnoozedShelf,
+    toggleAttentionShelf,
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
@@ -416,6 +428,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     pendingOrder,
     shelfPreferencesLoaded,
     workingShelfEnabled,
+    doneThreadsFirst,
+    attentionShelfExpanded,
     workingShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
@@ -423,6 +437,15 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     selectedThreadKey,
     toggledGroupKeys,
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timestamp the list commit, excluding speculative renders
+  useLayoutEffect(() => {
+    if (listActive)
+      traffic?.mark("list.commit", {
+        view: "sidebar",
+        items: threadListItems.length,
+        searchLength: props.searchQuery.length,
+      });
+  }, [listActive, threadListItems, props.searchQuery.length]);
   const visibleThreads = threadListItems.flatMap((item) =>
     item.type === "list-thread" ? [item.item.thread] : [],
   );
@@ -511,6 +534,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
     rememberSearch(searchQuery);
+    traffic?.mark("thread.select", {
+      view: "sidebar",
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+      title: thread.title,
+    });
     onSelectThread(thread);
     openSwipeableRef.current?.close();
   };
@@ -521,6 +550,54 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onOpenThreadPullRequests(thread, pr);
     openSwipeableRef.current?.close();
   };
+  const selectedThreadKeyRef = useRef(props.selectedThreadKey);
+  const listItemsRef = useRef(listItems);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps asynchronous navigation completion handlers on the mounted sidebar selection
+  useLayoutEffect(() => {
+    selectedThreadKeyRef.current = props.selectedThreadKey;
+    listItemsRef.current = listItems;
+    return () => {
+      selectedThreadKeyRef.current = null;
+    };
+  }, [listItems, props.selectedThreadKey]);
+  const handleSettleThread = useCallback(
+    async (thread: EnvironmentThreadShell) => {
+      const threadKey = scopedThreadKey(thread.environmentId, thread.id);
+      const shouldAdvance = selectedThreadKeyRef.current === threadKey;
+      const orderedThreadRefs = listItemsRef.current.flatMap((item) =>
+        item.type === "list-thread"
+          ? [scopeThreadRef(item.item.thread.environmentId, item.item.thread.id)]
+          : [],
+      );
+      const settled = await settleThread(thread);
+      const threadRef = scopeThreadRef(thread.environmentId, thread.id);
+      const readThread = (ref: typeof threadRef) =>
+        appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+      if (
+        settled &&
+        shouldAdvance &&
+        selectedThreadKeyRef.current === threadKey &&
+        isFiledAsSettled(readThread(threadRef))
+      ) {
+        const nextThread = findNextActionableThread({
+          threadRef,
+          orderedThreadRefs,
+          readThread,
+          now: new Date().toISOString(),
+        });
+        if (nextThread !== null) {
+          handleSelectThread(nextThread);
+        } else {
+          const project = projectByKey.get(
+            scopedProjectKey(thread.environmentId, thread.projectId),
+          );
+          if (project) onNewThreadInProject(project);
+        }
+      }
+      return settled;
+    },
+    [handleSelectThread, projectByKey, onNewThreadInProject, settleThread],
+  );
   const handleScrollBeginDrag = () => {
     openSwipeableRef.current?.close();
   };
@@ -534,6 +611,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listActive,
     handleSelectThread,
     props.onOpenPendingTask,
+    props.selectedThreadKey,
   );
   // Recycle equality needs project/search data for titles and favicons; keep reorder support on items and the snooze minute in rows to limit updates.
   const listExtraData = {
@@ -698,7 +776,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             canShareWithGuest={rowPermissions.canShareWithGuest}
             canMoveThreads={rowPermissions.canMoveThreads}
             settlementSupported={settlementEnvironmentIds.has(thread.environmentId)}
-            onSettleThread={settleThread}
+            onSettleThread={handleSettleThread}
             snoozeSupported={snoozeEnvironmentIds.has(thread.environmentId)}
             snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
             pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
@@ -759,6 +837,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           onToggleShowAll: toggleProjectFolderShowAll,
           pane: "sidebar",
         });
+      case "list-attention-shelf":
+        return (
+          <ThreadListAttentionShelfHeader
+            count={item.count}
+            disabled={item.disabled}
+            expanded={item.expanded}
+            onToggle={toggleAttentionShelf}
+            pane="sidebar"
+          />
+        );
       case "list-working-shelf":
         return (
           <ThreadListWorkingShelfHeader
@@ -824,6 +912,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             selectedProjectKey,
             onEnvironmentChange: setSelectedEnvironmentId,
             onProjectChange: setSelectedProjectKey,
+            doneThreadsFirst,
+            onToggleDoneThreadsFirst: toggleDoneThreadsFirst,
             ...(visibleThreads.length > 0 && !selectionMode
               ? { onSelectThreads: () => startSelection() }
               : {}),
@@ -902,7 +992,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               <AnimatedLegendList
                 ref={listRef}
                 onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
+                onLoad={() => {
+                  traffic?.mark("list.loaded", {
+                    view: "sidebar",
+                    items: threadListItems.length,
+                    searchLength: props.searchQuery.length,
+                  });
+                  shelfAnchor.sync();
+                }}
                 renderScrollComponent={NativeScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
@@ -973,7 +1070,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               <AnimatedLegendList
                 ref={listRef}
                 onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
+                onLoad={() => {
+                  traffic?.mark("list.loaded", {
+                    view: "sidebar",
+                    items: threadListItems.length,
+                    searchLength: props.searchQuery.length,
+                  });
+                  shelfAnchor.sync();
+                }}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 data={listItems}
                 drawDistance={500}

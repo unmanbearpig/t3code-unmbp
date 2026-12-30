@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from "~/lib/animationPreference";
 import type { LegendListRef } from "@legendapp/list/react";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { MessageId } from "@t3tools/contracts/baseSchemas";
@@ -19,7 +20,7 @@ const CITATION_HIGHLIGHT_TOTAL_MS =
 const CITATION_HIGHLIGHT_OPACITY = "--assistant-citation-highlight-opacity";
 const CITATION_HIGHLIGHT_PEAK = 1;
 const COMMENT_HIGHLIGHT_NAME = "t3-assistant-citation-comment";
-/** The body belongs to this window. A pop-out mirrors the main window's root attributes. */
+/** On the quoted message, not an ancestor: its `::highlight` rule restyles everything under it. */
 const COMMENT_HIGHLIGHT_MARKER = "data-citation-comment-highlights";
 
 export function observeAssistantCitationCommentSource({
@@ -37,7 +38,6 @@ export function observeAssistantCitationCommentSource({
   const range = "frame" in anchor.range ? null : anchor.range;
   const view = source.ownerDocument.defaultView;
   const registry = view?.CSS?.highlights;
-  const body = source.ownerDocument.body;
   let highlight: Highlight | null = null;
   let stopped = false;
   const observer = new MutationObserver((records) => {
@@ -55,9 +55,12 @@ export function observeAssistantCitationCommentSource({
     }
     if (!highlight || !range) return;
     highlight.delete(range);
+    // Another comment box can still be open on this message.
+    if (![...highlight].some((other) => source.contains(other.startContainer))) {
+      source.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
+    }
     if (highlight.size === 0 && registry?.get(COMMENT_HIGHLIGHT_NAME) === highlight) {
       registry.delete(COMMENT_HIGHLIGHT_NAME);
-      body.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
     }
   };
   const unavailable = () => {
@@ -84,6 +87,8 @@ export function observeAssistantCitationCommentSource({
       }
       range.setStart(repaired.startContainer, repaired.startOffset);
       range.setEnd(repaired.endContainer, repaired.endOffset);
+      // Closing another comment while this range was out of place can have removed it.
+      if (highlight) source.toggleAttribute(COMMENT_HIGHLIGHT_MARKER, true);
     }
     return true;
   };
@@ -94,10 +99,8 @@ export function observeAssistantCitationCommentSource({
     const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
     highlight = existing ?? new view.Highlight();
     highlight.add(range);
-    if (!existing) {
-      registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
-      body.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
-    }
+    if (!existing) registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
+    source.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
   }
   observer.observe(viewport, { childList: true, subtree: true, characterData: true });
   return dispose;
@@ -139,7 +142,7 @@ function observeAssistantCitationSource(
   if (activation.dismissed) return;
   const scrollNode = list.getScrollableNode();
   if (!(scrollNode instanceof HTMLElement)) return;
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = prefersReducedMotion();
   // The window that shows the quote paints it: a thread pop-out has its own highlight registry.
   const view = root.ownerDocument.defaultView;
   const registry = view?.CSS?.highlights;
@@ -150,6 +153,7 @@ function observeAssistantCitationSource(
   let scrolling = false;
   let stopped = false;
   let pulseAnimation: Animation | null = null;
+  let highlightTimeout: ReturnType<typeof setTimeout> | null = null;
   let canReplaceSelection = !activation.scrolled;
   const ownsSelection = (selection: Selection | null) =>
     selected !== null &&
@@ -169,6 +173,7 @@ function observeAssistantCitationSource(
     if (selected && ownsSelection(selection)) selection?.removeRange(selected.range);
     selected = null;
     delete root.dataset.citationHighlighted;
+    root.style.removeProperty(CITATION_HIGHLIGHT_OPACITY);
   };
   const finishHighlight = () => {
     if (stopped) return;
@@ -209,7 +214,7 @@ function observeAssistantCitationSource(
       );
       if (Math.abs(offset - state.scroll) > 1) {
         scrolling = true;
-        void list.scrollToOffset({ offset, animated: !reducedMotion }).then(
+        void list.scrollToOffset({ offset, animated: false }).then(
           () => {
             scrolling = false;
             if (!stopped && !activation.dismissed) schedule();
@@ -270,6 +275,17 @@ function observeAssistantCitationSource(
         finishHighlight();
         return;
       }
+    }
+    if (prefersReducedMotion()) {
+      const pulse = (activation.pulse ??= { startedAt: performance.now(), reducedMotion: true });
+      root.style.setProperty(CITATION_HIGHLIGHT_OPACITY, String(CITATION_HIGHLIGHT_PEAK));
+      if (highlightTimeout === null) {
+        highlightTimeout = setTimeout(
+          finishHighlight,
+          Math.max(0, CITATION_HIGHLIGHT_TOTAL_MS - (performance.now() - pulse.startedAt)),
+        );
+      }
+      return;
     }
     if (!pulseAnimation) {
       const pulse = (activation.pulse ??= {
@@ -358,6 +374,7 @@ function observeAssistantCitationSource(
     stopped = true;
     cancelScroll();
     pulseAnimation?.cancel();
+    if (highlightTimeout !== null) clearTimeout(highlightTimeout);
     if (frame !== null) cancelAnimationFrame(frame);
     observer.disconnect();
     stopObservingResize();

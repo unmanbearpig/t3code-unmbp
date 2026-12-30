@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from "~/lib/animationPreference";
 const motionTiming = { duration: 150, easing: "ease-out" };
 const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
@@ -13,10 +14,11 @@ type RowPosition = {
   section: string | undefined;
 };
 
-// Starting or finishing a run can carry a row across the whole list, so it fades out at its old
-// place and in at its new one instead of sliding.
-const crossesWorking = (from: RowPosition, to: RowPosition) =>
-  from.section !== to.section && (from.section === "working" || to.section === "working");
+// Starting or finishing a run, or opening its result, can carry a row across the whole list, so it
+// fades out at its old place and in at its new one instead of sliding.
+const crossesList = (from: RowPosition, to: RowPosition) =>
+  from.section !== to.section &&
+  [from.section, to.section].some((section) => section === "working" || section === "attention");
 
 function progress(animation: Animation) {
   return animation.playState === "finished"
@@ -31,9 +33,6 @@ const rowId = (row: HTMLElement) =>
 export function createSidebarListMotion(parent: HTMLUListElement) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
   let disposed = false;
-  const reducedMotion = parent.ownerDocument.defaultView?.matchMedia(
-    "(prefers-reduced-motion: reduce)",
-  );
   const running = new Map<HTMLElement, { animation: Animation; offset: number }>();
   const entering = new Map<HTMLElement, { animation: Animation; travel: number; from: number }>();
   const exiting = new Map<
@@ -217,7 +216,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       if (positions !== null) {
         for (const [node, position] of positions) {
           const nextPosition = next.get(node);
-          if (nextPosition !== undefined && crossesWorking(position, nextPosition)) {
+          if (nextPosition !== undefined && crossesList(position, nextPosition)) {
             crossed.add(node);
           }
           if ((!nextPosition || crossed.has(node)) && position.height > 0) fadeCount++;
@@ -230,7 +229,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       const shouldAnimate =
         animate &&
         positions !== null &&
-        !reducedMotion?.matches &&
+        !prefersReducedMotion(parent.ownerDocument.defaultView ?? undefined) &&
         fadeCount <= MAX_FADED_ROWS_PER_UPDATE;
       // A removal near the bottom shrinks the list and the browser clamps scrollTop, moving
       // every row on screen; offsets include that shift so those rows slide instead of jump.
@@ -346,7 +345,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         }
       }
       if (released !== null) {
-        if (!reducedMotion?.matches) {
+        if (!prefersReducedMotion(parent.ownerDocument.defaultView ?? undefined)) {
           for (const [node, position] of next) {
             const top = released.tops.get(node);
             if (top === undefined) continue;

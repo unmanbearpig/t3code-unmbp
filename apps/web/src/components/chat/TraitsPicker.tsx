@@ -9,7 +9,7 @@ import {
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 import {
   buildProviderOptionSelectionsFromDescriptors,
@@ -380,6 +380,30 @@ export function useTraitsSelection({
           replaceDescriptorCurrentValue(selected.descriptors, descriptorId, value),
         ),
       );
+    },
+  };
+}
+
+const NO_TRAITS: TraitsSelectionInput = {
+  provider: ProviderDriverKind.make("codex"),
+  models: [],
+  model: null,
+  onModelOptionsChange: () => {},
+};
+
+/** The active model's reasoning as the picker's rows show and set it. */
+export function useActiveReasoning(input: TraitsSelectionInput | null) {
+  const traits = useTraitsSelection(input ?? NO_TRAITS);
+  const descriptor = traits.selectDescriptors.find(isReasoningSelect);
+  const isSetByPrompt =
+    traits.ultrathinkPromptControlled && descriptor?.id === traits.primarySelectDescriptor?.id;
+  return {
+    level:
+      descriptor && !isSetByPrompt && !traits.modelIsUnavailable
+        ? traits.selectValue(descriptor)
+        : undefined,
+    changeLevel: (level: string) => {
+      if (descriptor) traits.changeSelect(descriptor, level);
     },
   };
 }

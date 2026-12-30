@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- [unmbp] fork-only copy has no entries in the upstream translation catalogs. */
 import { useAtomValue } from "@effect/atom-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -8,6 +9,7 @@ import { memo, use, useRef, useState } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
 import type { FileManagerAction } from "./OpenInPicker.logic";
 import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "./OpenInPickerShortcut";
+import { useExternalTerminalAt, useTerminalChoice } from "../../hooks/useExternalTerminal";
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
 import type { MessageResolver } from "../../i18n/messages";
@@ -18,7 +20,7 @@ import {
   useRemoteOpenState,
 } from "../../remoteOpen";
 import { environmentCatalog } from "../../connection/catalog";
-import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
+import { ChevronDownIcon, SquareArrowOutUpRightIcon, SquareTerminalIcon } from "lucide-react";
 
 import { Group, GroupSeparator } from "../ui/group";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuShortcut, MenuTrigger } from "../ui/menu";
@@ -38,6 +40,12 @@ import {
 } from "./threadDetailsPanelStyles";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useComposerMenuState } from "./useComposerMenuState";
+
+const terminalOptions = [
+  { value: true, label: "Terminal" },
+  { value: "vim", label: "Vim" },
+  { value: "nvim", label: "Neovim" },
+] as const;
 
 type OpenInOption = EditorIconOption & { label: string };
 
@@ -91,7 +99,10 @@ export const OpenInPicker = memo(function OpenInPicker({
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const isHostEditorDenied = remote.mode === "local-exec" && !canOperateHost;
   const canOpenEditor = remote.mode !== "remote-unavailable" && !isHostEditorDenied;
-  const [menuOpen, setMenuOpen] = useComposerMenuState(isHostEditorDenied);
+  // The compact picker opens single files, which a terminal cannot.
+  const terminal = useExternalTerminalAt(environmentId, isPanel ? openInCwd : null);
+  const isMenuDisabled = isHostEditorDenied && !terminal.available;
+  const [menuOpen, setMenuOpen] = useComposerMenuState(isMenuDisabled);
   const remoteCapableEditors = useRemoteCapableEditors();
   const [remoteHintSeen, markRemoteHintSeen] = useRemoteOpenHint();
   const environmentLabel = useAtomValue(
@@ -101,6 +112,12 @@ export const OpenInPicker = memo(function OpenInPicker({
   // Remote editors run on the viewing machine; only desktop can probe that PATH.
   const effectiveEditors = remote.mode === "local-exec" ? availableEditors : remoteCapableEditors;
   const [preferredEditor, setPreferredEditor] = usePreferredEditor(effectiveEditors);
+  const [terminalChoice, setTerminalChoice] = useTerminalChoice();
+  const opensTerminal = terminal.available && terminalChoice !== false;
+  const chooseEditor = (editor: EditorId) => {
+    setPreferredEditor(editor);
+    if (isPanel) setTerminalChoice(false);
+  };
   const isEditorUnavailable = (editor: EditorId | null) =>
     editor === "file-manager" && fileManagerAction === "unavailable";
 
@@ -147,10 +164,15 @@ export const OpenInPicker = memo(function OpenInPicker({
   );
   const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages, shiftHeld);
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
+  const terminalLabel = terminalOptions.find(({ value }) => value === terminalChoice)?.label;
   const primaryLabel = isPanel
-    ? primaryOption
-      ? gt`Open in ${{ editor: primaryOption.label }}`
-      : gt`Open in editor`
+    ? opensTerminal
+      ? terminalChoice === true
+        ? "Open in terminal"
+        : gt`Open in ${{ editor: terminalLabel }}`
+      : primaryOption
+        ? gt`Open in ${{ editor: primaryOption.label }}`
+        : gt`Open in editor`
     : gt({ context: "verb, opens the project in the preferred editor" })`Open`;
 
   const unavailableReason =
@@ -166,11 +188,21 @@ export const OpenInPicker = memo(function OpenInPicker({
 
   const editorItems = (
     <>
+      {terminal.available &&
+        terminalOptions.map(({ value, label }) => (
+          <MenuItem key={label} onClick={() => setTerminalChoice(value)}>
+            <SquareTerminalIcon aria-hidden="true" className={getOpenInIconClass("generic")} />
+            <MenuItemLabel>{label}</MenuItemLabel>
+            {terminalChoice === value && openFavoriteEditorShortcutLabel && (
+              <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
+            )}
+          </MenuItem>
+        ))}
       {unavailableReason !== null ? (
         <MenuItem disabled>{unavailableReason}</MenuItem>
       ) : (
         <>
-          {options.length === 0 && (
+          {options.length === 0 && !terminal.available && (
             <MenuItem disabled>
               <T>No installed editors found</T>
             </MenuItem>
@@ -179,11 +211,11 @@ export const OpenInPicker = memo(function OpenInPicker({
             <MenuItem
               disabled={!openInCwd || !canOpenEditor}
               key={value}
-              onClick={() => setPreferredEditor(value)}
+              onClick={() => chooseEditor(value)}
             >
               <Icon aria-hidden="true" className={getOpenInIconClass(kind)} />
               <MenuItemLabel>{label}</MenuItemLabel>
-              {value === preferredEditor && openFavoriteEditorShortcutLabel && (
+              {!opensTerminal && value === preferredEditor && openFavoriteEditorShortcutLabel && (
                 <MenuShortcut>{openFavoriteEditorShortcutLabel}</MenuShortcut>
               )}
             </MenuItem>
@@ -211,17 +243,36 @@ export const OpenInPicker = memo(function OpenInPicker({
       part="primary"
       panel={isPanel}
       disabled={
-        !preferredEditor || !openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor)
+        !opensTerminal &&
+        (!preferredEditor || !openInCwd || !canOpenEditor || isEditorUnavailable(preferredEditor))
       }
       {...(enableShortcut && !backgroundThread ? { [OPEN_FAVORITE_EDITOR_ATTRIBUTE]: "" } : {})}
       onClick={() => {
+        if (opensTerminal) {
+          void terminal
+            .open(terminalChoice === true ? undefined : terminalChoice)
+            .then((opened) => {
+              if (opened)
+                announce(
+                  terminalChoice === true
+                    ? "Opened in terminal"
+                    : gt`Opened in ${{ editor: terminalLabel }}`,
+                );
+            });
+          return;
+        }
         if (!primaryOption) return;
         void openInEditor(primaryOption.value).then((opened) => {
           if (opened) announce(gt`Opened in ${{ editor: primaryOption.label }}`);
         });
       }}
     >
-      {primaryOption?.Icon ? (
+      {opensTerminal ? (
+        <SquareTerminalIcon
+          aria-hidden="true"
+          className={cn(THREAD_DETAILS_PANEL_ICON_CLASS, getOpenInIconClass("generic"))}
+        />
+      ) : primaryOption?.Icon ? (
         <primaryOption.Icon
           aria-hidden="true"
           className={cn(
@@ -272,7 +323,7 @@ export const OpenInPicker = memo(function OpenInPicker({
         <SharedTooltipTrigger
           render={
             <MenuTrigger
-              disabled={isHostEditorDenied}
+              disabled={isMenuDisabled}
               render={
                 <ThreadDetailsControl
                   aria-label={gt`Choose editor`}

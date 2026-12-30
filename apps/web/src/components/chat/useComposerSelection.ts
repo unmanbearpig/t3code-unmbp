@@ -1,3 +1,4 @@
+import { modelOptionsAtReasoningLevel } from "@t3tools/client-runtime/model-traits";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -5,7 +6,11 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
-import { createModelSelection, normalizeSelectionOptions } from "@t3tools/shared/model";
+import {
+  createModelSelection,
+  getProviderOptionDescriptors,
+  normalizeSelectionOptions,
+} from "@t3tools/shared/model";
 import { useMessages } from "gt-react";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
@@ -136,7 +141,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; reasoningLevel?: string },
   ) => {
     if (!activeThread) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
@@ -218,11 +223,28 @@ export function useComposerSelection(input: ComposerSelectionInput) {
             )
           ? threadSelection.options
           : undefined;
-    const nextModelSelection = normalizeSelectionOptions(
+    const capabilities = entry?.models.find(
+      (candidate) => candidate.slug === resolvedModel,
+    )?.capabilities;
+    const pickedSelection = normalizeSelectionOptions(
       createModelSelection(instanceId, resolvedModel, pickOptions),
       entry?.driver,
-      entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
+      capabilities,
     );
+    const nextModelSelection =
+      options?.reasoningLevel === undefined || !capabilities
+        ? pickedSelection
+        : createModelSelection(
+            instanceId,
+            resolvedModel,
+            modelOptionsAtReasoningLevel(
+              getProviderOptionDescriptors({
+                caps: capabilities,
+                selections: pickedSelection.options,
+              }),
+              options.reasoningLevel,
+            ),
+          );
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason(
       {
         hasStartedSession: activeRuntime !== null,

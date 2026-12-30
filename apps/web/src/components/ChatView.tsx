@@ -16,6 +16,7 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
+import { deriveLastPromptCacheWriteAt } from "@t3tools/client-runtime/prompt-cache";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
@@ -378,6 +379,7 @@ import {
   type ComposerPromptHistory,
 } from "./chat/composerPromptHistory";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { DraftRecentThreads } from "./chat/DraftRecentThreads";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import { pendingDraftWork } from "./chat/pendingDraftWork";
 import {
@@ -1850,6 +1852,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadLiveTokenUsage,
     activeProviderThread,
   );
+  const lastPromptCacheWriteAt = deriveLastPromptCacheWriteAt(serverProjection);
   const shellBackgroundTasks = shellPendingBackgroundTasks(serverThreadShell);
   const projectedBackgroundTasks = useThreadStructureValue(
     shellBackgroundTasks === null ? routeThreadDetailRef : null,
@@ -3875,7 +3878,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const steerShortcuts = effectiveShortcutsForCommand(keybindings, "thread.steerQueuedMessage", {
     context: { terminalFocus: false },
-  });
+  }).flatMap((shortcut) => ("leader" in shortcut ? [] : [shortcut]));
   const steerShortcut =
     (steerShortcuts[0]?.key === "enter" &&
     steerShortcuts[0].modKey &&
@@ -4659,6 +4662,7 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThreadModelSelection={composerThreadModelSelection}
                                 activeProjectId={activeProject?.id ?? null}
                                 projectName={activeProject?.title}
+                                lastPromptCacheWriteAt={lastPromptCacheWriteAt}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}
                                 resolvedTheme={resolvedTheme}
@@ -4810,11 +4814,20 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </div>
                       </ComposerSurface.Shell>
-                      {isDraftHeroState && composerBannerItems.length > 0 ? (
-                        // Out of flow, like the headline, so a notice never moves the centered composer.
-                        // Short windows keep the notice in flow so it can use the space above.
-                        <div className="absolute inset-x-0 top-full flex flex-col gap-1 pt-4 [@media(max-height:34rem)]:static">
-                          <ComposerBannerStack items={composerBannerItems} detached />
+                      {isDraftHeroState ? (
+                        // Out of flow, like the headline, so nothing here moves the centered composer.
+                        // Short windows keep a notice in flow so it can use the space above.
+                        <div className="absolute inset-x-0 top-full [@media(max-height:34rem)]:static">
+                          {composerBannerItems.length > 0 ? (
+                            <div className="flex flex-col gap-1 pt-4">
+                              <ComposerBannerStack items={composerBannerItems} detached />
+                            </div>
+                          ) : null}
+                          {activeProjectRef && !embedded ? (
+                            <div className="pt-4 [@media(max-height:40rem)]:hidden">
+                              <DraftRecentThreads projectRef={activeProjectRef} />
+                            </div>
+                          ) : null}
                         </div>
                       ) : null}
                     </div>

@@ -161,7 +161,8 @@ type ShellResumeField =
   | "afterSequence"
   | "eventLogId"
   | "httpSnapshotFallback"
-  | "knownProjectIdentities";
+  | "knownProjectIdentities"
+  | "projectsRevision";
 const CLIENT_SHELL_SUBSCRIPTION = {
   requestCompletionMarker: true,
   omitIdleSubagents: true,

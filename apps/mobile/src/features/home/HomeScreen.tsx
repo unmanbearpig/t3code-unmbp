@@ -8,6 +8,7 @@ import {
   threadGroupHeadingPermissions,
   threadListRowsAreEqual,
 } from "@t3tools/client-runtime/state/thread-list";
+import { traffic } from "../diagnostics/traffic-trace";
 import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
@@ -105,6 +106,7 @@ import {
   ThreadListSettledShelfHeader,
   ThreadListShowMoreRow,
   ThreadListSnoozedShelfHeader,
+  ThreadListAttentionShelfHeader,
   ThreadListWorkingShelfHeader,
 } from "../threads/thread-list-items";
 import { useThreadRowProviderInstanceResolver } from "../threads/thread-provider-instance";
@@ -129,7 +131,8 @@ import {
   sortHomeProjectScopes,
 } from "./homeThreadList";
 import { createSwipeRowActivation } from "./swipe-row-activation";
-import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-swipe-actions";
+import { SwipeableScrollGateProvider } from "./thread-swipe-actions";
+import { useSwipeableScrollGate } from "./use-swipeable-scroll-gate";
 import { FabTopContext, useFabScroll } from "./FabScrollContext";
 import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-launch-splash";
@@ -480,6 +483,9 @@ export function HomeScreen(props: HomeScreenProps) {
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
+    doneThreadsFirst,
+    toggleDoneThreadsFirst,
+    attentionShelfExpanded,
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
@@ -487,6 +493,7 @@ export function HomeScreen(props: HomeScreenProps) {
     toggleThreadGroup,
     toggleSettledShelf,
     toggleSnoozedShelf,
+    toggleAttentionShelf,
     toggleWorkingShelf,
     toggleProjectFolder,
   } = useThreadListShelfPreferences();
@@ -573,6 +580,8 @@ export function HomeScreen(props: HomeScreenProps) {
     pendingOrder,
     shelfPreferencesLoaded,
     workingShelfEnabled,
+    doneThreadsFirst,
+    attentionShelfExpanded,
     workingShelfExpanded,
     projectFolders,
     snoozedShelfExpanded,
@@ -580,6 +589,15 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKey,
     toggledGroupKeys,
   });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timestamp the list commit, excluding speculative renders
+  useLayoutEffect(() => {
+    if (props.visible)
+      traffic?.mark("list.commit", {
+        view: "home",
+        items: threadListItems.length,
+        searchLength: props.searchQuery.length,
+      });
+  }, [props.visible, threadListItems, props.searchQuery.length]);
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
   const { onSelectThread, onNewThreadInProject } = props;
@@ -593,6 +611,12 @@ export function HomeScreen(props: HomeScreenProps) {
     if (messageId) {
       requestThreadMessageJump(scopedThreadKey(thread.environmentId, thread.id), messageId);
     }
+    traffic?.mark("thread.select", {
+      view: "home",
+      environmentId: thread.environmentId,
+      threadId: thread.id,
+      title: thread.title,
+    });
     onSelectThread(thread);
   };
   const visibleThreads = threadListItems.flatMap((item) =>
@@ -788,6 +812,17 @@ export function HomeScreen(props: HomeScreenProps) {
         onToggleShowAll: toggleProjectFolderShowAll,
         pane: sidebarSurface ? "sidebar" : "screen",
       });
+    }
+    if (item.type === "list-attention-shelf") {
+      return (
+        <ThreadListAttentionShelfHeader
+          count={item.count}
+          disabled={item.disabled}
+          expanded={item.expanded}
+          onToggle={toggleAttentionShelf}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
     }
     if (item.type === "list-working-shelf") {
       return (
@@ -1072,6 +1107,8 @@ export function HomeScreen(props: HomeScreenProps) {
           selectedProjectKey={props.selectedProjectKey}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
+          doneThreadsFirst={doneThreadsFirst}
+          onToggleDoneThreadsFirst={toggleDoneThreadsFirst}
           selectionActive={selectionMode}
           onToggleSelectionMode={
             visibleThreads.length > 0 || selectionMode
@@ -1155,6 +1192,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 ref={listRef}
                 onLayout={shelfAnchor.sync}
                 onLoad={() => {
+                  traffic?.mark("list.loaded", { view: "home", items: homeListItems.length });
                   settleLaunchSplashHomeRows();
                   shelfAnchor.sync();
                   activateVisibleRows(homeListItems);

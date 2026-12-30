@@ -1,6 +1,7 @@
 import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { DraftRecentThreads } from "./DraftRecentThreads";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
@@ -954,6 +955,11 @@ export function NewTaskDraftScreen(props: {
           >
             <View style={{ flexGrow: 1 }} />
             {hero}
+            <DraftRecentThreads
+              project={selectedProject}
+              projectScopes={flow.projectScopes}
+              disabled={isComposerInteractionLocked}
+            />
             <View style={{ flexGrow: 2 }} />
           </ScrollView>
         </View>

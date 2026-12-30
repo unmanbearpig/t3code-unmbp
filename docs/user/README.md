@@ -69,6 +69,7 @@ To work from a [phone or browser](./remote-access.md), keep that computer awake.
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md)
 - [Home Screen widgets](./home-screen-widgets.md)
 - [Connect outside agents over MCP](./outside-agents.md)
+- [Attention hook](./attention-hook.md)
 - [Secrets and headless 1Password](./secrets.md)
 
 ### Operations, monitoring & admin

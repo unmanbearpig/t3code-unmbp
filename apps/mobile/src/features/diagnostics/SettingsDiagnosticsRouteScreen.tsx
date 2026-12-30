@@ -1,3 +1,6 @@
+import { TrafficTraceSection } from "./TrafficTraceSection";
+import { readPerformanceReport } from "./performance-telemetry";
+import { PerformanceLogSection } from "./PerformanceLogSection";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import * as Application from "expo-application";
@@ -108,8 +111,10 @@ export function SettingsDiagnosticsRouteScreen() {
         contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
+        <TrafficTraceSection />
         {crashReportingAvailable ? <CrashReportsSetting /> : null}
         {connectionTracesAvailable ? <ConnectionTracesSetting /> : null}
+        <PerformanceLogSection summary={readPerformanceReport().summary} />
 
         <SettingsSection title={gt`Startup crashes`}>
           {state.status === "loading" ? (

@@ -12,6 +12,7 @@ import type {
   UnsettleThreadInput,
   UpdateThreadMetadataInput,
 } from "../operations/commands.ts";
+import { settleWaitsForWork } from "./models.ts";
 import type { ThreadShellUpdate } from "./threadCommandQueue.ts";
 
 type Row = Parameters<ThreadShellUpdate>[0];
@@ -32,17 +33,25 @@ export function applyOnce(update: object, source: Row, apply: (source: Row) => R
 
 /** What each thread command does to the thread's shell row, shown before the server answers. */
 
-// Until accepted, a thread with work or a question in progress stays: the server may refuse it.
 export const settle: ThreadShellUpdate = (thread, now, accepted) =>
-  !accepted &&
-  (thread.pendingRuntimeRequest !== null ||
-    ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
+  !accepted && thread.pendingRuntimeRequest !== null
     ? thread
     : {
         ...thread,
         pendingRuntimeRequest: null,
-        settledOverride: "settled",
-        settledAt: thread.settledOverride === "settled" ? (thread.settledAt ?? now) : now,
+        ...(settleWaitsForWork(
+          thread.activityRunStatus ?? thread.status,
+          thread.pendingBackgroundTasks,
+        )
+          ? { settleWhenIdleAt: thread.settleWhenIdleAt ?? now }
+          : {
+              settleWhenIdleAt: null,
+              settledOverride: "settled" as const,
+              settledAt:
+                thread.settledOverride === "settled"
+                  ? (thread.settledAt ?? now)
+                  : (thread.settleWhenIdleAt ?? now),
+            }),
         unsettledAt: thread.activeOrderKey == null ? thread.unsettledAt : null,
         activeOrderKey: null,
         activeOrderAt: null,
@@ -56,6 +65,7 @@ export const unsettle =
   (input: Pick<UnsettleThreadInput, "reason" | "restoreUnsettledAt">): ThreadShellUpdate =>
   (thread, now) => ({
     ...thread,
+    settleWhenIdleAt: null,
     settledOverride: input.reason === "user" ? "active" : null,
     settledAt: null,
     unsettledAt:
@@ -79,6 +89,7 @@ export const snooze =
       ? thread
       : {
           ...thread,
+          settleWhenIdleAt: null,
           snoozedUntil: DateTime.makeUnsafe(input.snoozedUntil),
           snoozedAt: now,
         };
@@ -100,6 +111,7 @@ export const pin =
   (input: Pick<PinThreadInput, "orderKey">): ThreadShellUpdate =>
   (thread, now) => ({
     ...thread,
+    settleWhenIdleAt: null,
     pinnedAt: thread.pinnedAt ?? now,
     pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
     ...(thread.settledOverride === "settled"
@@ -121,7 +133,12 @@ export const reorderPin =
 
 export const reorderActive =
   (input: Pick<ReorderActiveThreadInput, "orderKey">): ThreadShellUpdate =>
-  (thread, now) => ({ ...thread, activeOrderKey: input.orderKey, activeOrderAt: now });
+  (thread, now) => ({
+    ...thread,
+    settleWhenIdleAt: null,
+    activeOrderKey: input.orderKey,
+    activeOrderAt: now,
+  });
 
 // Shown at once, so a composer that releases its accepted pick keeps showing it.
 export const setModelSelection =

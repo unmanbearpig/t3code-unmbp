@@ -15,6 +15,11 @@
 - Exclude connecting or retrying `alwaysOn: false` machines from fleet waits when another host
   can connect. Keep explicit opens and blocked connections visible.
   Missing means always on for waits. Automatic downloads require explicit true.
+  A sleeping laptop can still read `true`, so the thread list also stops waiting for a host that was
+  down before the app resumed, and the sync status waits only for connected hosts once one connects.
+- Clients whose sockets take headers reopen a connected HTTPS host with the socket alone, to save round
+  trips on a phone. That attempt reports only that the socket failed, so any failure sends the next one
+  through the descriptor and ticket requests, which renew and diagnose credentials.
 
 ## Replay and retention
 

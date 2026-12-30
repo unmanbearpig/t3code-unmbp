@@ -8,6 +8,7 @@ import {
   worktreeRepositoryChoices,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import { AuthFilesystemReadScope } from "@t3tools/contracts/auth";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useMemo } from "react";
@@ -36,6 +37,7 @@ const NO_RESULT = Atom.make(AsyncResult.initial<never>()).pipe(
 const NO_PROJECT_WORKSPACE_MODE = Atom.make("local" as const).pipe(
   Atom.withLabel("nitro:new-chat:no-project-workspace-mode"),
 );
+const NO_PROJECT_REFS: ReadonlyArray<ScopedProjectRef> = [];
 
 /** Every enabled environment, as apps/mobile's new task offers; an offline one queues the thread. */
 export const newChatTargetsAtom = Atom.make((get) =>
@@ -146,14 +148,15 @@ export function useNewChatContext(draft: NewChatDraft) {
       ),
     [allProjects, projectGroupingMode, m],
   );
-  const projectLabel =
+  const projectScope =
     project === null
-      ? null
-      : (scopes.find((scope) =>
+      ? undefined
+      : scopes.find((scope) =>
           scope.projectRefs.some(
             (ref) => ref.environmentId === project.environmentId && ref.projectId === project.id,
           ),
-        )?.title ?? project.title);
+        );
+  const projectLabel = project === null ? null : (projectScope?.title ?? project.title);
   const scratchOffered = (config?.scratchWorkspaceRoot ?? null) !== null;
   const scratchReady = scratchOffered && target?.connected === true;
 
@@ -203,6 +206,7 @@ export function useNewChatContext(draft: NewChatDraft) {
     fallbackProject,
     project,
     projectLabel,
+    projectRefs: projectScope?.projectRefs ?? NO_PROJECT_REFS,
     branchesResult,
     branchList,
     isGitRepo,

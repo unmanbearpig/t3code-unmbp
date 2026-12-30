@@ -49,8 +49,10 @@ import {
 } from "../../state/thread-order";
 import { queuedThreadKeysAtom } from "../../state/use-thread-outbox";
 import { useThreadListActions } from "../home/useThreadListActions";
+import { applyPendingThreadOrder } from "@t3tools/client-runtime/state/thread-order";
 import {
   createThreadMovePlanner,
+  reconcilePendingThreadOrder,
   threadDragAction,
   type ThreadMoveDestination,
 } from "./threadOrder";
@@ -240,7 +242,13 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       active: boringSidebarEnabled
         ? sortWorkingThreadsBySend(active)
         : workingShelfEnabled
-          ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads)
+          ? applyPendingThreadOrder(
+              sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, threads),
+              "active",
+              pendingOrder?.section === "active"
+                ? reconcilePendingThreadOrder(pendingOrder, active)
+                : null,
+            )
           : active,
       snoozed: parked.filter((thread) => effectiveSnoozed(thread, { now })),
       settled: sortSettledThreads(parked.filter((thread) => !effectiveSnoozed(thread, { now }))),
@@ -250,7 +258,8 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const olderSettledFailed = useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
   const visibleSettled = listedSettled.slice(0, settledVisibleCount);
   const settledCount = sections.settled.length + olderSettledShelf.unloadedCount(threads);
-  const activeAutoSorted = workingShelfEnabled || boringSidebarEnabled;
+  // The working shelf keeps manual order keys, so only the boring sidebar sorts active threads.
+  const activeAutoSorted = boringSidebarEnabled;
   const planners = useMemo(() => {
     const planner = (section: "pinned" | "active") =>
       createThreadMovePlanner({

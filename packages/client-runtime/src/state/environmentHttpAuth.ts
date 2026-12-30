@@ -1,3 +1,4 @@
+import { PerformanceTelemetry } from "../platform/performance.ts";
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import * as Effect from "effect/Effect";
@@ -157,6 +158,7 @@ export const executeConnectedEnvironmentHttpRequest = Effect.fn(
   });
 });
 
+let traceRequest = 0;
 const ENVIRONMENT_REQUEST_SPAN = "clientRuntime.state.executeAuthenticatedEnvironmentHttpRequest";
 
 const executeEnvironmentRequest = Effect.fnUntraced(function* <
@@ -231,6 +233,14 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
     return Effect.void;
   };
 
+  const trace = (yield* PerformanceTelemetry)?.trace?.(input.prepared.environmentId, "connection");
+  const info = trace && {
+    request: ++traceRequest,
+    method: input.method,
+    group: input.group,
+    timeoutMs: input.timeoutMs,
+  };
+  trace?.("request.authorize", info);
   let httpBaseUrl = input.prepared.httpBaseUrl;
   let requestInFlight = false;
   const requestUrlFor = (baseUrl: string) =>
@@ -285,6 +295,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
         requestUrl,
         input.signer,
       );
+      trace?.("request.send", info);
       requestInFlight = true;
       const result = yield* executeEnvironmentHttpRequest(
         requestUrl,
@@ -296,6 +307,10 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
         ),
       ).pipe(Effect.result);
       requestInFlight = false;
+      trace?.("request.result", {
+        ...info,
+        outcome: Result.isFailure(result) ? result.failure._tag : "success",
+      });
 
       if (Result.isFailure(result)) {
         if (
@@ -336,8 +351,9 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
   }).pipe(
     Effect.timeoutOrElse({
       duration: input.timeoutMs,
-      orElse: () =>
-        (requestInFlight ? reportHttpOriginTransportFailure(httpBaseUrl) : Effect.void).pipe(
+      orElse: () => {
+        trace?.("request.timeout", { ...info, requestInFlight });
+        return (requestInFlight ? reportHttpOriginTransportFailure(httpBaseUrl) : Effect.void).pipe(
           Effect.andThen(
             Effect.fail(
               new RemoteEnvironmentAuthTimeoutError({
@@ -346,7 +362,8 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
               }),
             ),
           ),
-        ),
+        );
+      },
     }),
   );
 });

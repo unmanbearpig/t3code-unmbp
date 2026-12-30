@@ -1,6 +1,11 @@
 import {
   getPromptControlledTraits,
   getTraitSelectChange,
+  isReasoningSelect,
+  modelReasoningLevels,
+  reasoningLevelCellWidth,
+  reasoningLevelColumns,
+  type ReasoningLevelColumn,
 } from "@t3tools/client-runtime/model-traits";
 import { Menu } from "../../components/ui/Menu";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react-native";
@@ -106,7 +111,7 @@ import {
 } from "./provider-catalog-refresh";
 import { useBarOverlap, useSearchToolbarInset } from "../../components/ui/useBarInset";
 import type { AppBarSearch } from "../../components/ui/AppBar";
-import { ModelRow } from "./ThreadSettingsRows";
+import { MODEL_ROW_FIXED_WIDTH, ModelRow } from "./ThreadSettingsRows";
 import {
   compatibleRuntimeModeForChoices,
   runtimeModeChoicesForSupportedModes,
@@ -356,6 +361,8 @@ type ThreadSettingsSessionValue = {
   readonly applyOptionChange: (id: string, value: string | boolean) => void;
   readonly isApplied: (option: ModelOption) => boolean;
   readonly pressModel: (option: ModelOption) => void;
+  readonly pressReasoningLevel: (option: ModelOption, level: string) => void;
+  readonly alertReasoningControlledByPrompt: () => void;
   readonly setSearchQuery: (query: string) => void;
   readonly toggleProvider: (providerKey: string) => void;
   /** The provider whose catalog for this folder the picker keeps fresh. */
@@ -575,30 +582,69 @@ function ThreadSettingsSessionProvider(
     });
   };
 
-  const pressModel = (option: ModelOption) => {
-    const selection = pendingModelAfterPress({
-      pressed: option,
-      pressedIsApplied: isApplied(option),
-      restoreSelection: props.restoreSelection,
-    });
-    if (selection && !canCommitPendingModel(selection, props.providerGroups)) {
+  const commitModel = (selection: ModelOption) => {
+    if (!canCommitPendingModel(selection, props.providerGroups)) {
       Dialog.alert(
         gt`Model unavailable`,
         gt`Set up this provider on web or desktop, or select another model.`,
       );
+      return false;
+    }
+    props.onSelectModel(selection);
+    if (!props.runtimeMode) return true;
+    const mode = compatibleRuntimeModeForChoices(
+      props.runtimeMode,
+      runtimeModeChoicesForSupportedModes(selection.supportedRuntimeModes),
+    );
+    if (mode !== props.runtimeMode) props.onUpdateRuntimeMode?.(mode);
+    return true;
+  };
+
+  const restoredModel = (option: ModelOption) =>
+    pendingModelAfterPress({
+      pressed: option,
+      pressedIsApplied: isApplied(option),
+      restoreSelection: props.restoreSelection,
+    });
+
+  const pressModel = (option: ModelOption) => {
+    const selection = restoredModel(option);
+    if (selection && !commitModel(selection)) return;
+    void Haptics.selectionAsync();
+    props.onClose();
+  };
+
+  const alertReasoningControlledByPrompt = () =>
+    Dialog.alert(
+      gt`Reasoning controlled by prompt`,
+      gt`Your prompt contains "ultrathink" in the text. Remove it to change this option.`,
+    );
+
+  const pressReasoningLevel = (option: ModelOption, level: string) => {
+    const pending = restoredModel(option);
+    const descriptors = resolveProviderOptionDescriptors({
+      capabilities: option.capabilities,
+      selections: (pending?.selection ?? props.selectedModel)?.options,
+    });
+    const descriptor = descriptors.find(isReasoningSelect);
+    if (!descriptor) return;
+    const traits = getPromptControlledTraits(descriptors, props.prompt);
+    if (traits.ultrathinkInBodyText) {
+      alertReasoningControlledByPrompt();
       return;
     }
+    const change = getTraitSelectChange(
+      { ...traits, descriptors },
+      descriptor,
+      props.prompt,
+      level,
+    );
+    if (!change) return;
+    const options = change.modelOptions ?? [];
+    if (!pending) props.onUpdateOptionSelections(options);
+    else if (!commitModel({ ...pending, selection: { ...pending.selection, options } })) return;
+    if (change.prompt !== props.prompt) props.onPromptChange(change.prompt);
     void Haptics.selectionAsync();
-    if (selection) {
-      props.onSelectModel(selection);
-      if (props.runtimeMode) {
-        const mode = compatibleRuntimeModeForChoices(
-          props.runtimeMode,
-          runtimeModeChoicesForSupportedModes(selection.supportedRuntimeModes),
-        );
-        if (mode !== props.runtimeMode) props.onUpdateRuntimeMode?.(mode);
-      }
-    }
     props.onClose();
   };
 
@@ -637,6 +683,8 @@ function ThreadSettingsSessionProvider(
     applyOptionChange,
     isApplied,
     pressModel,
+    pressReasoningLevel,
+    alertReasoningControlledByPrompt,
     rail,
     selectRail: setRailChoice,
     setSearchQuery,
@@ -714,9 +762,21 @@ type ThreadSettingsCatalogItem =
 function ThreadSettingsModelListRow(props: {
   readonly option: ModelOption;
   readonly showProvider?: boolean | undefined;
+  readonly columns: ReadonlyArray<ReasoningLevelColumn>;
+  readonly cellWidth: number;
 }) {
   const session = useThreadSettingsSession();
   const onPress = () => session.pressModel(props.option);
+  const selected = session.isApplied(props.option);
+  const reasoning = session.displayedDescriptors.find(isReasoningSelect);
+  const selectedLevel =
+    selected && reasoning && !session.promptTraits.ultrathinkPromptControlled
+      ? getProviderOptionCurrentValue(
+          reasoning,
+          session.displayedModelSelection,
+          session.reportedModelSelection,
+        )
+      : undefined;
 
   return (
     <ModelRow
@@ -726,7 +786,11 @@ function ThreadSettingsModelListRow(props: {
       onToggleFavorite={() => session.toggleFavorite(props.option)}
       option={props.option}
       showProvider={props.showProvider === true}
-      selected={session.isApplied(props.option)}
+      selected={selected}
+      columns={props.columns}
+      cellWidth={props.cellWidth}
+      selectedLevel={selectedLevel}
+      onPressLevel={(level) => session.pressReasoningLevel(props.option, level)}
     />
   );
 }
@@ -895,6 +959,8 @@ function buildThreadSettingsCatalogItems(
 function ThreadSettingsOptionsItem(props: {
   readonly animationsReady: boolean;
   readonly showModel: boolean;
+  /** The model's row already offers every reasoning level. */
+  readonly hidesReasoning: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -926,6 +992,7 @@ function ThreadSettingsOptionsItem(props: {
         {session.displayedDescriptors.map((descriptor, index) => {
           const isLast =
             session.runtimeMode === undefined && index === session.displayedDescriptors.length - 1;
+          if (props.hidesReasoning && isReasoningSelect(descriptor)) return null;
           if (descriptor.type === "select") {
             const primary = descriptor.id === session.promptTraits.primarySelectDescriptor?.id;
             const controlled = primary && session.promptTraits.ultrathinkPromptControlled;
@@ -964,10 +1031,7 @@ function ThreadSettingsOptionsItem(props: {
                     selected: choice.id === selected,
                     onPress: () => {
                       if (primary && session.promptTraits.ultrathinkInBodyText) {
-                        Dialog.alert(
-                          gt`Reasoning controlled by prompt`,
-                          gt`Your prompt contains "ultrathink" in the text. Remove it to change this option.`,
-                        );
+                        session.alertReasoningControlledByPrompt();
                         return;
                       }
                       session.applyOptionChange(descriptor.id, choice.id);
@@ -1020,7 +1084,7 @@ function ThreadSettingsOptionsItem(props: {
   );
 }
 
-function ModelRail() {
+function ProviderTabs() {
   const gt = useGT();
   const session = useThreadSettingsSession();
   const choices = [
@@ -1036,14 +1100,14 @@ function ModelRail() {
     })),
   ];
   return (
-    <View className="w-[58px] items-center">
+    <View accessibilityRole="tablist" className="border-b border-border-subtle">
       <ScrollView
-        className="w-full flex-1"
-        contentContainerClassName="items-center gap-[4px] pt-[7px] pb-[12px]"
+        horizontal
+        contentContainerClassName="gap-[4px] px-[14px] pt-[8px] pb-[6px]"
         contentInsetAdjustmentBehavior="never"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
       >
         {choices.map(({ key, label, model }) => {
           const selected = session.rail === key;
@@ -1097,18 +1161,14 @@ function ModelRail() {
 }
 
 const PickerFade = withUniwind(
-  function PickerFadeView({ edge, color }: { edge: "top" | "bottom"; color?: string }) {
+  function PickerFadeView({ color }: { color?: string }) {
     if (!color) return null;
     const clear = themeColorWithAlpha(color, 0);
     return (
       <View
         pointerEvents="none"
-        className="absolute inset-x-0"
-        style={{
-          [edge]: 0,
-          height: edge === "top" ? 12 : 20,
-          experimental_backgroundImage: `linear-gradient(to ${edge}, ${clear}, ${color})`,
-        }}
+        className="absolute inset-x-0 bottom-0 h-[20px]"
+        style={{ experimental_backgroundImage: `linear-gradient(to bottom, ${clear}, ${color})` }}
       />
     );
   },
@@ -1170,22 +1230,30 @@ function ThreadSettingsMainContent(props: {
   const reduceMotionEnabled = useReduceMotionEnabled();
   const animationsReady = listLoaded && !reducedMotion && !reduceMotionEnabled;
   const catalogItems = buildThreadSettingsCatalogItems(session, m, locale);
-  const [height, setHeight] = useState(0);
+  const [{ height, width }, setSize] = useState({ height: 0, width: 0 });
+  const models = catalogItems.flatMap((item) => (item.kind === "model" ? [item.option] : []));
+  const columns = reasoningLevelColumns(models);
+  const cellWidth = reasoningLevelCellWidth(width - MODEL_ROW_FIXED_WIDTH, columns.length);
   const searching = session.searchQuery.trim().length > 0;
   const hasOptions = session.runtimeMode !== undefined || session.displayedDescriptors.length > 0;
   const pinsOptions =
     hasOptions &&
     !searching &&
     height >= Math.max(400, 200 + session.displayedDescriptors.length * 50);
-  const showModel = !catalogItems.some(
-    (item) => item.kind === "model" && session.isApplied(item.option),
-  );
+  const appliedRow = models.find(session.isApplied);
+  const hidesReasoning =
+    !session.promptTraits.ultrathinkPromptControlled &&
+    modelReasoningLevels(appliedRow?.capabilities)?.isComplete === true;
   const listItems =
     searching || pinsOptions || !hasOptions
       ? catalogItems
       : [...catalogItems, { kind: "options", key: "options" } as const];
   const options = (
-    <ThreadSettingsOptionsItem animationsReady={animationsReady} showModel={showModel} />
+    <ThreadSettingsOptionsItem
+      animationsReady={animationsReady}
+      showModel={!appliedRow}
+      hidesReasoning={hidesReasoning}
+    />
   );
   // Rows recycle without an entering fade: keyed fades remounted every row scrolled into view and
   // showed it half transparent. The list's item layout animation still moves rows on filter changes.
@@ -1239,7 +1307,14 @@ function ThreadSettingsMainContent(props: {
       return <ThreadSettingsSubProviderListHeader item={item} />;
     }
     if (item.kind === "model") {
-      return <ThreadSettingsModelListRow option={item.option} showProvider={item.showProvider} />;
+      return (
+        <ThreadSettingsModelListRow
+          option={item.option}
+          showProvider={item.showProvider}
+          columns={columns}
+          cellWidth={cellWidth}
+        />
+      );
     }
     if (item.kind === "noModel") return <NoModelRow choice={item.choice} />;
     if (item.kind === "notice") {
@@ -1261,15 +1336,14 @@ function ThreadSettingsMainContent(props: {
 
   return (
     <View
-      className="flex-1 flex-row bg-screen"
+      className="flex-1 bg-screen"
       style={[
         READABLE_WIDTH_STYLE,
         { paddingTop: props.topInset, paddingBottom: props.bottomInset },
       ]}
     >
-      <ModelRail />
-      <View className="my-2 w-px bg-foreground/[0.08]" />
-      <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+      <ProviderTabs />
+      <View className="flex-1" onLayout={(event) => setSize(event.nativeEvent.layout)}>
         <View className="flex-1">
           {
             // oxlint-disable-next-line t3code/require-registered-list-scroll -- Sheet content; sheets sit outside workspace columns and keep their own header handling.
@@ -1282,7 +1356,7 @@ function ThreadSettingsMainContent(props: {
               contentInsetAdjustmentBehavior="never"
               data={listItems}
               estimatedItemSize={50}
-              extraData={animationsReady}
+              extraData={`${animationsReady}:${cellWidth}:${columns.map((column) => column.id).join()}`}
               getItemType={(item) =>
                 item.kind === "model" && item.showProvider ? "favoriteModel" : item.kind
               }
@@ -1303,8 +1377,7 @@ function ThreadSettingsMainContent(props: {
               showsVerticalScrollIndicator={false}
             />
           }
-          {props.topInset > 0 ? <PickerFade edge="top" colorClassName="accent-screen" /> : null}
-          {pinsOptions ? <PickerFade edge="bottom" colorClassName="accent-screen" /> : null}
+          {pinsOptions ? <PickerFade colorClassName="accent-screen" /> : null}
         </View>
         {pinsOptions ? options : null}
       </View>

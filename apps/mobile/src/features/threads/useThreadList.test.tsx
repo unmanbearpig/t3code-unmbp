@@ -1,3 +1,5 @@
+import { threadListInboxReturns } from "@t3tools/client-runtime/state/thread-list";
+import { WORKING_EXIT_GRACE_MS } from "@t3tools/client-runtime/state/thread-inbox";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -6,13 +8,14 @@ import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as DateTime from "effect/DateTime";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ServerConfig } from "@t3tools/contracts/server";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 
 import { createThreadListEnvironmentsAtom } from "../../state/thread-list-environments";
 import { olderSettledThreads } from "../../state/threads";
-import { makeRawThreadShell } from "../../test-fixtures";
+import { makeRawThreadShell, makeThreadShellFixture } from "../../test-fixtures";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import {
   buildThreadListRowItems,
@@ -64,6 +67,8 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
     pendingOrder: null,
     shelfPreferencesLoaded: true,
     workingShelfEnabled: true,
+    doneThreadsFirst: true,
+    attentionShelfExpanded: true,
     workingShelfExpanded: false,
     snoozedShelfExpanded: false,
     settledShelfExpanded: true,
@@ -348,6 +353,8 @@ it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts bec
       pendingOrder: null,
       shelfPreferencesLoaded: true,
       workingShelfEnabled: props.workingShelfEnabled,
+      doneThreadsFirst: true,
+      attentionShelfExpanded: true,
       workingShelfExpanded: false,
       snoozedShelfExpanded: false,
       settledShelfExpanded: false,
@@ -552,6 +559,8 @@ it("computes per-row reorderSupported accurately across single pinned, active, s
       pendingOrder: null,
       shelfPreferencesLoaded: true,
       workingShelfEnabled: props.workingShelfEnabled,
+      doneThreadsFirst: true,
+      attentionShelfExpanded: true,
       workingShelfExpanded: false,
       snoozedShelfExpanded: true,
       settledShelfExpanded: true,
@@ -736,4 +745,80 @@ it("anchors a scrolled thread list only when new active chats are inserted", () 
     isSimpleActiveInsertion(base, list([pinned, row("p2", "card", true), a1, a2, settled])),
   ).toBe(false);
   expect(isSimpleActiveInsertion(base, list([pinned, row("n1"), a2, a1, settled]))).toBe(false);
+});
+
+const NOW = "2026-06-02T00:00:00.000Z";
+
+it("returns a thread from the Working shelf once its exit grace expires", async () => {
+  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  using _timers = { [Symbol.dispose]: () => vi.useRealTimers() };
+  using _tracker = { [Symbol.dispose]: () => threadListInboxReturns.observe(null) };
+  vi.useFakeTimers({ now: Date.parse(NOW) });
+  const shelfAtom = Atom.make<ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment>>(new Map());
+  vi.mocked(olderSettledThreads.shelfAtom).mockReturnValue(shelfAtom);
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  const working = makeThreadShellFixture({
+    environmentId: EnvironmentId.make("environment-1"),
+    id: ThreadId.make("echo"),
+    title: "echo",
+    runtime: {
+      status: "running",
+      activeRunId: null,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: "Codex",
+      lastError: null,
+      updatedAt: NOW,
+    },
+  });
+  const completed = { ...working, runtime: null };
+  const seen: Array<ReturnType<typeof useThreadList>["layout"]> = [];
+  function ListProbe(props: { readonly threads: ReadonlyArray<typeof working> }) {
+    const { layout } = useThreadList({
+      threads: props.threads,
+      pendingTasks: [],
+      environmentId: null,
+      projectRefs: null,
+      searchQuery: "",
+      searchMatches: new Map(),
+      settlementEnvironmentIds: new Set(),
+      pinReorderEnvironmentIds: new Set(),
+      activeReorderEnvironmentIds: new Set(),
+      queuedThreadKeys: new Set(),
+      settledLimit: 10,
+      now: NOW,
+      pendingOrder: null,
+      shelfPreferencesLoaded: true,
+      workingShelfEnabled: true,
+      doneThreadsFirst: true,
+      attentionShelfExpanded: true,
+      workingShelfExpanded: false,
+      snoozedShelfExpanded: false,
+      settledShelfExpanded: false,
+      selectedThreadKey: null,
+    });
+    useLayoutEffect(() => {
+      seen.push(layout);
+    });
+    return null;
+  }
+
+  function Probe(props: { readonly threads: ReadonlyArray<typeof working> }) {
+    return (
+      <RegistryContext value={registry}>
+        <ListProbe {...props} />
+      </RegistryContext>
+    );
+  }
+  const root = createRoot(document.createElement("div"));
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  await act(async () => root.render(<Probe threads={[working]} />));
+  await act(async () => root.render(<Probe threads={[completed]} />));
+  expect(seen.at(-1)?.workingCount).toBe(1);
+
+  await act(async () => vi.advanceTimersByTime(WORKING_EXIT_GRACE_MS));
+  expect(threadListInboxReturns.isWorking(completed)).toBe(false);
+  expect(seen.at(-1)?.workingCount, "the list still shows the finished thread as working").toBe(0);
+  expect(seen.at(-1)?.items.map((item) => item.thread.id)).toEqual(["echo"]);
 });

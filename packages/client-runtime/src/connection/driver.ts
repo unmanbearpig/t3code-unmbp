@@ -525,8 +525,11 @@ export const make = Effect.gen(function* () {
       const opened = yield* sessions.connect(prepared);
       yield* reportProgress({ stage: "synchronizing", prepared, session: opened });
       yield* opened.ready;
+      const config = yield* opened.initialConfig;
+      yield* remote.rememberConnectedHost(prepared.httpBaseUrl, Option.some(config.environment));
       return opened;
     }).pipe(
+      Effect.tapError(() => remote.rememberConnectedHost(prepared.httpBaseUrl, Option.none())),
       Effect.catchIf(
         (error) =>
           directBearerToken !== undefined &&

@@ -4,5 +4,13 @@
     "types": ["node", "electron", "vite-plus/client"],
     "lib": ["ESNext", "DOM", "esnext.disposable"]
   },
-  "include": ["src", "scripts", "vite.config.ts", "../../scripts/lib"]
+  "include": [
+    "../../scripts/update-release-package-versions.ts",
+    "src",
+    "scripts",
+    "vite.config.ts",
+    "../../scripts/lib",
+    "../../scripts/build-desktop-artifact.ts",
+    "../../scripts/apply-web-brand-assets.ts"
+  ]
 }

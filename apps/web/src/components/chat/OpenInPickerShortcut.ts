@@ -1,11 +1,13 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { buildRemoteOpenUrl, type EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { addAppShortcutListener } from "~/appShortcutEvents";
 import { useMessages, msg } from "gt-react";
 import { useEffect } from "react";
 
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
+import { useExternalTerminalAt, useTerminalChoice } from "../../hooks/useExternalTerminal";
 import { isOpenFavoriteEditorShortcut } from "../../keybindings";
 
 import { announce } from "../../lib/announce";
@@ -63,12 +65,18 @@ export function useOpenFavoriteEditorShortcut({
   const [preferredEditor] = usePreferredEditor(
     remote.mode === "local-exec" ? availableEditors : remoteCapableEditors,
   );
+  const { available: terminalAvailable, open: openTerminal } = useExternalTerminalAt(
+    environmentId,
+    openInCwd,
+  );
+  const [terminalChoice] = useTerminalChoice();
+  const opensTerminal = terminalAvailable && terminalChoice !== false;
   // Each chat opens its own checkout, so it hears the chord in the window that shows it only.
   const view = useOwnerWindow();
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes a window keydown listener for the open-in-editor shortcut while enabled
   useEffect(() => {
-    if (!enabled || remote.mode === "remote-unavailable") return;
+    if (!enabled || (remote.mode === "remote-unavailable" && !opensTerminal)) return;
     const handler = (event: globalThis.KeyboardEvent) => {
       if (
         event.repeat ||
@@ -76,6 +84,11 @@ export function useOpenFavoriteEditorShortcut({
         !isOpenFavoriteEditorShortcut(event, keybindings)
       )
         return;
+      if (opensTerminal) {
+        event.preventDefault();
+        void openTerminal(terminalChoice === true ? undefined : terminalChoice);
+        return;
+      }
       if (!openInCwd || !preferredEditor) return;
 
       event.preventDefault();
@@ -103,8 +116,7 @@ export function useOpenFavoriteEditorShortcut({
         if (result._tag === "Success") announce(m(msg`Opened in ${{ editor: label }}`));
       });
     };
-    view.addEventListener("keydown", handler);
-    return () => view.removeEventListener("keydown", handler);
+    return addAppShortcutListener(view, handler);
   }, [
     m,
     view,
@@ -113,6 +125,9 @@ export function useOpenFavoriteEditorShortcut({
     keybindings,
     openInCwd,
     openInEditorMutation,
+    openTerminal,
+    opensTerminal,
+    terminalChoice,
     preferredEditor,
     remote,
   ]);

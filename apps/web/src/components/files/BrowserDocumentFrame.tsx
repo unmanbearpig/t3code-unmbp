@@ -461,10 +461,14 @@ export function HtmlRenderDocument(props: {
     (command === "chat.citeSelection" && !!props.onCite && !!selection && !tooLong);
   const blocked = [...keybindings, ...(environmentKeybindings ?? [])]
     .filter((binding) => !canForward(binding.command))
-    .map((binding) => resolve(binding.shortcut));
+    .flatMap((binding) => ("leader" in binding.shortcut ? [] : [resolve(binding.shortcut)]));
   const shortcutsByKey = new Map<string, HtmlRenderShortcut>();
   for (const { command, shortcut } of keybindings) {
-    if (canForward(command) && (shortcut.metaKey || shortcut.ctrlKey || shortcut.modKey)) {
+    if (
+      !("leader" in shortcut) &&
+      canForward(command) &&
+      (shortcut.metaKey || shortcut.ctrlKey || shortcut.modKey)
+    ) {
       shortcutsByKey.set(shortcutConflictKey(shortcut), resolve(shortcut));
     }
   }

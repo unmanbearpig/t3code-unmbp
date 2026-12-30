@@ -43,10 +43,13 @@ vi.mock(import("../../state/use-atom-command"), async (importOriginal) => ({
 }));
 vi.mock(import("../../connection/catalog"), async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
+  const Option = await import("effect/Option");
   const actual = await importOriginal();
   const catalogValueAtom = Atom.make({
     isReady: true,
-    entries: new Map([[EnvironmentId.make("selected"), { target: { label: "Test host" } }]]),
+    entries: new Map([
+      [EnvironmentId.make("selected"), { target: { label: "Test host" }, profile: Option.none() }],
+    ]),
   });
   return {
     ...actual,
@@ -327,5 +330,31 @@ describe("thread pop-out windows", () => {
       environmentId: selected,
       input: { cwd: "/work/main-project", editor: "vscode", position: {} },
     });
+  });
+});
+
+describe("desktop terminal", () => {
+  it("opens the project in a terminal over SSH until an editor is chosen", async () => {
+    await using t = await setup();
+    const launch = vi.fn().mockResolvedValue({ opened: true });
+    vi.stubGlobal("desktopBridge", {
+      isLocalTerminalEnvironment: async () => false,
+      openInTerminal: launch,
+    });
+    using _bridge = { [Symbol.dispose]: () => void vi.unstubAllGlobals() };
+    state.remote = { mode: "remote-links", host: { kind: "tailscale", host: "server" } };
+    await t.renderPicker(editors, true);
+
+    await t.click(t.byLabel("Open in terminal"));
+    expect(launch).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ cwd: "/work/project", ssh: { host: "server" } }),
+    );
+    expect(state.openUrl).not.toHaveBeenCalled();
+
+    await t.click(t.byLabel("Choose editor"));
+    await t.click(t.menuItems().find((item) => item.textContent?.includes("VS Code"))!);
+    await t.click(t.byLabel("Open in VS Code"));
+    expect(state.openUrl).toHaveBeenCalledOnce();
+    expect(launch).toHaveBeenCalledOnce();
   });
 });

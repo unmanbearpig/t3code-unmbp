@@ -4,7 +4,7 @@ import { mSource, msg, type M } from "gt-i18n";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { sortInboxThreadsByReturn, sortWorkingThreadsBySend } from "./threadInbox.ts";
-import { effectiveSnoozed } from "./threadSettled.ts";
+import { effectiveSnoozed, isFiledAsSettled } from "./threadSettled.ts";
 import {
   activeOrderKeyAt,
   activeSortKeys,
@@ -469,7 +469,7 @@ export function threadDropLifecycle(
   return {
     pin: false,
     unpin: thread.pinnedAt != null,
-    unsettle: thread.settledOverride === "settled",
+    unsettle: isFiledAsSettled(thread),
     unsnooze: effectiveSnoozed(thread, { now }),
   };
 }

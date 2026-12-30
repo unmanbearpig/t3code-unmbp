@@ -4,7 +4,8 @@ In **Settings → Appearance** choose light, dark or system mode and a theme for
 
 - Enable **Composer context** on web or desktop to keep branch controls after the first message.
 - Enable **Render math** for LaTeX in replies and Markdown previews. Escape literal dollar signs with `\$`.
-- Set **Panel animations** to zero for instant transitions.
+- Choose the **unmbp** theme for pure black backgrounds in dark mode and white in light mode.
+- On web and desktop, animations are off by default. Change this per client with **Motion → Animations**. With them on, **Panel animations** (0–400 ms) sets how the sidebar, right panel and terminal drawer move, unless OS reduced motion is enabled.
 
 ## Custom themes
 
