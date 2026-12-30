@@ -1,4 +1,12 @@
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import {
   dispatchCommandPalette,
@@ -19,6 +27,36 @@ const LazyCommandPaletteDialog = lazy(() =>
   })),
 );
 
+const PALETTE_INPUT = '[data-command-palette] input:not(:disabled):not([aria-hidden="true"])';
+
+/**
+ * Hands focus back when the page behind the open palette takes it, as a composer or a terminal
+ * can from code. The dialog itself holds Tab, clicks and screen readers. `inert` on the page would
+ * cover this too, but Chromium restyles every element under it before the palette can paint.
+ */
+function useKeepFocusInPalette(open: boolean, pageRef: RefObject<HTMLElement | null>) {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for DOM focus entering the page behind the palette, from before the palette paints
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    if (!open || !page) return;
+    const doc = page.ownerDocument;
+    const active = doc.activeElement;
+    // Keys typed while the palette's code loads must not reach the page.
+    if (active instanceof HTMLElement && page.contains(active)) active.blur();
+    const onFocusIn = (event: FocusEvent) => {
+      const from = event.relatedTarget;
+      const back =
+        from instanceof HTMLElement && from.closest("[data-command-palette]")
+          ? from
+          : doc.querySelector<HTMLElement>(PALETTE_INPUT);
+      if (back) back.focus({ preventScroll: true });
+      else if (event.target instanceof HTMLElement) event.target.blur();
+    };
+    page.addEventListener("focusin", onFocusIn);
+    return () => page.removeEventListener("focusin", onFocusIn);
+  }, [open, pageRef]);
+}
+
 export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
@@ -31,6 +69,8 @@ export function CommandPalette({ children }: { children: ReactNode }) {
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
   const submenuEscapeRef = useRef<(() => boolean) | null>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
+  useKeepFocusInPalette(state.open, pageRef);
 
   return (
     <ComposerHandleContext value={composerHandleRef}>
@@ -70,7 +110,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           }
         }}
       >
-        <div className="contents" inert={state.open}>
+        <div ref={pageRef} className="contents">
           {children}
         </div>
         {dialogMounted ? (

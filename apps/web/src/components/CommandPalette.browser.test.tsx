@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../test/render";
+import { render, type Screen } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../hooks/useHandleNewThread";
@@ -114,6 +114,43 @@ function makeSearchableThreads(count: number) {
     }),
   );
 }
+
+describe("CommandPalette focus", () => {
+  function renderOverInput() {
+    setup();
+    return render(
+      <CommandPalette>
+        <input aria-label="Behind" />
+      </CommandPalette>,
+    );
+  }
+  const behindInput = (screen: Screen) =>
+    screen.getByRole("textbox", { name: "Behind" }).element() as HTMLInputElement;
+  const search = () => page.getByRole("combobox");
+
+  it("drops keys typed before the palette has loaded instead of sending them to the page", async () => {
+    await using screen = await renderOverInput();
+    const behind = behindInput(screen);
+    behind.focus();
+    openCommandPalette();
+    await userEvent.keyboard("x");
+    await expect.element(search()).toBeVisible();
+    expect(behind.value).toBe("");
+  });
+
+  it("keeps typing in the search when code behind it asks for focus", async () => {
+    await using screen = await renderOverInput();
+    const behind = behindInput(screen);
+    openCommandPalette();
+    await expect.element(search()).toHaveFocus();
+    await userEvent.keyboard("ab");
+    behind.focus();
+    expect(document.activeElement).not.toBe(behind);
+    await userEvent.keyboard("cd");
+    await expect.element(search()).toHaveValue("abcd");
+    expect(behind.value).toBe("");
+  });
+});
 
 describe("CommandPalette open intents", () => {
   it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {
