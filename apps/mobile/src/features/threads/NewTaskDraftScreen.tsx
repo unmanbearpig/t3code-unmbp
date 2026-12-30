@@ -1,6 +1,7 @@
 import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { DraftRecentThreads } from "./DraftRecentThreads";
 import { DraftEnvironmentControl } from "./DraftEnvironmentControl";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { DraftThreadHeader } from "./DraftThreadHeader";
@@ -866,6 +867,13 @@ export function NewTaskDraftScreen(props: {
       sendsToGroup={selectedEnvironmentServerConfig?.settings.threadGroupsEnabled === true}
     />
   );
+  const recentThreads = (
+    <DraftRecentThreads
+      project={selectedProject}
+      projectScopes={flow.projectScopes}
+      disabled={isComposerInteractionLocked}
+    />
+  );
   const hero = flow.isScratchDraft ? (
     <View className="items-center gap-2 px-6" testID="new-task-hero">
       <Text className="text-center text-2xl font-t3-medium tracking-tight text-foreground">
@@ -885,6 +893,7 @@ export function NewTaskDraftScreen(props: {
       </View>
       {groupNote}
       {shareUnavailableNotice}
+      {recentThreads}
     </View>
   ) : (
     <View className="items-center gap-6 px-6" testID="new-task-hero">
@@ -920,6 +929,7 @@ export function NewTaskDraftScreen(props: {
       {environmentControl}
       {groupNote}
       {shareUnavailableNotice}
+      {recentThreads}
     </View>
   );
   // The nested hero scroll view does not receive UIKit's automatic navigation inset in split columns.

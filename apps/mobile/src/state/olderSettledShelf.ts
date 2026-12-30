@@ -99,7 +99,7 @@ export function showMoreOlderSettled(
  */
 export function useOlderSettledShelfGrowth(
   shelf: ReturnType<typeof useOlderSettledShelf>,
-  listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>,
+  listedSettledThreads: ReadonlyArray<unknown>,
 ): boolean {
   const wanted = wantedOlderSettledPages({
     requested: shelf.pages,

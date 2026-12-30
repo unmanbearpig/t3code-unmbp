@@ -64,6 +64,7 @@ import { alert, dismissKeyboard } from "../../ui/uikit.ts";
 import { changeRequestTermKind } from "../pull-requests/pullRequestPresentation.ts";
 import { Composer } from "../thread/Composer.tsx";
 import { useNewChatContext } from "./newChatContext.ts";
+import { DraftRecentThreads } from "./DraftRecentThreads.tsx";
 import { ProjectCloneBanner } from "./ProjectCloneBanner.tsx";
 import { useDraftGitMenu } from "./useDraftGitMenu.ts";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
@@ -652,6 +653,14 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
               {groupNote}
             </View>
             {environmentControl}
+          </View>
+        )}
+        {project === null || editing ? null : (
+          <View layout={{ alignSelf: "stretch", paddingTop: 24 }}>
+            <DraftRecentThreads
+              projectRefs={context.projectRefs}
+              projectLabel={projectLabel ?? project.title}
+            />
           </View>
         )}
         <View layout={{ flexGrow: 2 }} />

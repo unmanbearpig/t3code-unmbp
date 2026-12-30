@@ -14,6 +14,8 @@ import barChartFillIcon from "./ui/icons/pierre/bar-chart-fill.svg";
 import barChartIcon from "./ui/icons/pierre/bar-chart.svg";
 import commentFillIcon from "./ui/icons/pierre/comment-fill.svg";
 import commentIcon from "./ui/icons/pierre/comment.svg";
+import folderFillIcon from "./ui/icons/pierre/folder-fill.svg";
+import folderIcon from "./ui/icons/pierre/folder.svg";
 import gearFillIcon from "./ui/icons/pierre/gear-fill.svg";
 import gearIcon from "./ui/icons/pierre/gear.svg";
 import pierrePullRequestFillIcon from "./ui/icons/pierre/pull-request-fill.svg";
@@ -24,6 +26,7 @@ import { installStoreUpdateChecks } from "./features/appStore/storeUpdate.ts";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator.tsx";
 import { WelcomeCoordinator } from "./features/connection/WelcomeCoordinator.tsx";
 import { HomeScreen } from "./features/home/HomeScreen.tsx";
+import { ProjectsTabScreen } from "./features/newChat/NewChatProjectScreen.tsx";
 import { IssuesScreen } from "./features/issues/IssuesScreen.tsx";
 import { HardwareKeyboardCommandProvider } from "./features/keyboard/HardwareKeyboardCommandProvider.tsx";
 import { ForgeListScreen } from "./features/forge/forgeList.tsx";
@@ -56,7 +59,13 @@ import {
 } from "./navigation/rootNavigation.ts";
 import { SplitEmptyDetail } from "./navigation/SplitEmptyDetail.tsx";
 import { subscribeTabSplitLayout } from "./navigation/splitView.ts";
-import type { RootRoutes, TabRoutes, TabStackRoutes, UsageRoutes } from "./routes.ts";
+import type {
+  ProjectsRoutes,
+  RootRoutes,
+  TabRoutes,
+  TabStackRoutes,
+  UsageRoutes,
+} from "./routes.ts";
 import { beginNewChat, restoreUnsentNewChats } from "./state/newChat.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "./state/preferences.ts";
 import { installIdleThreadPages } from "./state/threads.ts";
@@ -71,6 +80,7 @@ import { installComposeTab, setAlertButtonTitles, setAndroidNavigationStyle } fr
 
 const Tabs = createBottomTabNavigator<TabRoutes>();
 const RootStack = createStackNavigator<RootRoutes>();
+const ProjectsStack = createStackNavigator<ProjectsRoutes>();
 const UsageStack = createStackNavigator<UsageRoutes>();
 // Tab roots sit in native split navigators (collapsing to a single stack on phones and expanding
 // to sidebar + detail columns on iPad, iPhone Duo, foldables, and tablets).
@@ -138,6 +148,19 @@ function IssuesTab() {
   );
 }
 
+function ProjectsTab() {
+  const m = useMessages();
+  return (
+    <ProjectsStack.Navigator initialRouteName="Projects">
+      <ProjectsStack.Screen
+        name="Projects"
+        component={ProjectsTabScreen}
+        options={{ title: m(msg("Projects")) }}
+      />
+    </ProjectsStack.Navigator>
+  );
+}
+
 function UsageTab() {
   const m = useMessages();
   return (
@@ -163,6 +186,7 @@ function UsageTab() {
 
 const ROUTE_FOR_TAB: Readonly<Record<NavigationTab, keyof TabRoutes>> = {
   threads: "Chats",
+  projects: "ProjectsTab",
   pullRequests: "PullRequests",
   issues: "IssuesTab",
   usage: "UsageTab",
@@ -309,6 +333,25 @@ function TabsScreen() {
                     tabBarSelectedIcon: Platform.select({
                       ios: undefined,
                       android: commentFillIcon,
+                    }),
+                  }}
+                />
+              );
+            case "projects":
+              return (
+                <Tabs.Screen
+                  key="ProjectsTab"
+                  name="ProjectsTab"
+                  component={ProjectsTab}
+                  options={{
+                    title: m(NAVIGATION_TAB_LABELS.projects),
+                    tabBarIcon: Platform.select({
+                      ios: { sfSymbol: "folder" },
+                      android: folderIcon,
+                    }),
+                    tabBarSelectedIcon: Platform.select({
+                      ios: undefined,
+                      android: folderFillIcon,
                     }),
                   }}
                 />

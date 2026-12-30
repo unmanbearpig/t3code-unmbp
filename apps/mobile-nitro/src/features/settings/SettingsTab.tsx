@@ -11,6 +11,7 @@ import { SplitEmptyDetail } from "../../navigation/SplitEmptyDetail.tsx";
 import type { DetailRoutes, SettingsRoutes, UsageRoutes } from "../../routes.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { HomeScreen } from "../home/HomeScreen.tsx";
+import { ProjectsTabScreen } from "../newChat/NewChatProjectScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
 import { UsageAccountScreen } from "../usage/UsageAccountScreen.tsx";
@@ -503,6 +504,12 @@ export function SettingsTab() {
         component={HomeScreen}
         getId={() => "OverflowChats"}
         options={{ title: m(msg({ context: "navigation tab, list of chat threads" })`Chats`) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowProjects"
+        component={ProjectsTabScreen}
+        getId={() => "OverflowProjects"}
+        options={{ title: m(msg("Projects")) }}
       />
       <SettingsStack.Screen
         name="OverflowPullRequests"
