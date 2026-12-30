@@ -56,7 +56,8 @@ export function ProjectsScreen() {
             ) : null}
           </View>
         }
-        onSelectProject={(project) =>
+        onSelectProject={(project) => {
+          setSearchText("");
           selectDetail({
             name: "Thread",
             params: {
@@ -66,8 +67,8 @@ export function ProjectsScreen() {
                 projectId: String(project.id),
               },
             },
-          })
-        }
+          });
+        }}
       />
     </SettingsScreen>
   );

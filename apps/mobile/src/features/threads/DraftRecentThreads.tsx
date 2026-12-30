@@ -24,7 +24,7 @@ export function DraftRecentThreads(props: {
   const selectDetail = useSelectWorkspaceDetail();
   if (threads.length === 0) return null;
   return (
-    <View className="w-full max-w-[420px]" testID="new-task-recent-threads">
+    <View className="w-full max-w-[480px] px-4 pt-6" testID="new-task-recent-threads">
       <Text className="px-3 pb-1 text-sm text-foreground-muted" accessibilityRole="header">
         <T>Recent threads</T>
       </Text>

@@ -867,13 +867,6 @@ export function NewTaskDraftScreen(props: {
       sendsToGroup={selectedEnvironmentServerConfig?.settings.threadGroupsEnabled === true}
     />
   );
-  const recentThreads = (
-    <DraftRecentThreads
-      project={selectedProject}
-      projectScopes={flow.projectScopes}
-      disabled={isComposerInteractionLocked}
-    />
-  );
   const hero = flow.isScratchDraft ? (
     <View className="items-center gap-2 px-6" testID="new-task-hero">
       <Text className="text-center text-2xl font-t3-medium tracking-tight text-foreground">
@@ -893,7 +886,6 @@ export function NewTaskDraftScreen(props: {
       </View>
       {groupNote}
       {shareUnavailableNotice}
-      {recentThreads}
     </View>
   ) : (
     <View className="items-center gap-6 px-6" testID="new-task-hero">
@@ -929,7 +921,6 @@ export function NewTaskDraftScreen(props: {
       {environmentControl}
       {groupNote}
       {shareUnavailableNotice}
-      {recentThreads}
     </View>
   );
   // The nested hero scroll view does not receive UIKit's automatic navigation inset in split columns.
@@ -963,6 +954,11 @@ export function NewTaskDraftScreen(props: {
           >
             <View style={{ flexGrow: 1 }} />
             {hero}
+            <DraftRecentThreads
+              project={selectedProject}
+              projectScopes={flow.projectScopes}
+              disabled={isComposerInteractionLocked}
+            />
             <View style={{ flexGrow: 2 }} />
           </ScrollView>
         </View>

@@ -42,7 +42,7 @@ import { environmentProjects, environmentThreadShells } from "../../state/thread
 import { Button } from "../../ui/Button.tsx";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { NavigationBar, useSearchField } from "../../ui/NavigationBar.tsx";
 import { middleEllipsis } from "../../ui/middleEllipsis.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ProjectFavicon } from "../../ui/ProjectFavicon.tsx";
@@ -360,12 +360,17 @@ function ProjectListScreen(props: {
     targets.some((target) => target.connected),
   );
   const [query, setQuery] = useState("");
+  const searchField = useSearchField();
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
       <NavigationBar
         title={{ text: props.title }}
         railCompose={props.tabRoot === true}
-        search={{ placeholder: m(msg("Search projects")), onChange: setQuery }}
+        search={{
+          placeholder: m(msg("Search projects")),
+          onChange: setQuery,
+          field: searchField,
+        }}
         {...(connected
           ? {
               actions: {
@@ -381,7 +386,14 @@ function ProjectListScreen(props: {
       <ProjectList
         environmentId={props.environmentId}
         query={query}
-        onPick={props.onPick}
+        onPick={(target) => {
+          // The tab stays mounted, so the next visit starts from the full list.
+          if (props.tabRoot === true && query !== "") {
+            searchField.setText("");
+            setQuery("");
+          }
+          props.onPick(target);
+        }}
         onAddProject={props.onAddProject}
       />
     </View>

@@ -20,7 +20,7 @@ export interface RecentProjectThread {
 }
 
 /** The threads the user last used in a project group, ranked like the palette's Recent Threads. */
-export function recentProjectThreads(
+function recentProjectThreads(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   projectRefs: ReadonlyArray<ScopedProjectRef>,
 ): ReadonlyArray<RecentProjectThread> {
