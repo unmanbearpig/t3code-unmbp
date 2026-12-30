@@ -87,6 +87,8 @@ export function observeAssistantCitationCommentSource({
       }
       range.setStart(repaired.startContainer, repaired.startOffset);
       range.setEnd(repaired.endContainer, repaired.endOffset);
+      // Closing another comment while this range was out of place can have removed it.
+      if (highlight) source.toggleAttribute(COMMENT_HIGHLIGHT_MARKER, true);
     }
     return true;
   };
