@@ -6,6 +6,10 @@ import {
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
 import {
   isReasoningSelect,
+  modelReasoningLevels,
+  reasoningLevelCellWidth,
+  type ReasoningLevelColumn,
+  reasoningLevelColumns,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -209,8 +213,9 @@ type MainRowMap = {
     readonly selected: boolean;
     readonly favorite: boolean;
     readonly showProvider: boolean;
-    /** Another listed row has an account badge, so every title starts after one. */
-    readonly reserveBadge: boolean;
+    readonly columns: ReadonlyArray<ReasoningLevelColumn>;
+    readonly cellWidth: number;
+    readonly selectedLevel: string | null;
   };
   legacyToggle: {
     readonly providerKey: string;
@@ -227,6 +232,7 @@ type MainRowMap = {
 type PickerActions = {
   readonly selectRail: (id: Rail) => void;
   readonly selectModel: (key: string) => void;
+  readonly selectLevel: (key: string, level: string) => void;
   readonly toggleLegacy: (providerKey: string) => void;
   readonly toggleFavorite: (option: ModelOption) => void;
   readonly setOption: (id: string, value: string | boolean) => void;
@@ -249,8 +255,8 @@ const RAIL_WIDTH = 58;
 const OPTIONS_FADE = 20;
 /** How far the lists fade under the grabber or search field. */
 const SEARCH_FADE = 12;
-/** A row's 20 pt provider icon with the widest usual two-letter account badge. */
-const BADGED_ICON_WIDTH = 42;
+/** A row's margins, padding and favorite button: what the name and level cells do not get. */
+const MODEL_ROW_FIXED_WIDTH = 16 + 10 + 40;
 /** Below this much room (a phone in landscape) the options scroll at the end of the models. */
 const PINNED_OPTIONS_MIN_HEIGHT = 400;
 
@@ -342,10 +348,18 @@ function ModelRowView(props: MainRowMap["model"]) {
   const theme = useTheme();
   const m = useMessages();
   const actions = useContext(ActionsContext);
+  const { option } = props;
+  const levels = modelReasoningLevels(option.capabilities)?.levels;
+  const subtitle = [
+    props.showProvider && option.providerBadge?.showBadge ? option.providerLabel : null,
+    option.isLegacy ? m(msg({ context: "badge on an older model" })`Legacy`) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <View layout={{ paddingLeft: 8, paddingRight: 8, paddingBottom: 2 }}>
       <View
-        layout={{ flexDirection: "row", alignItems: "center", paddingRight: 4 }}
+        layout={{ flexDirection: "row", alignItems: "center" }}
         style={{
           background: props.selected ? theme.groupedCard : theme.screenClear,
           cornerRadius: 12,
@@ -353,102 +367,94 @@ function ModelRowView(props: MainRowMap["model"]) {
         }}
       >
         <Pressable
-          onPress={() => actions?.current.selectModel(props.option.key)}
+          onPress={() => actions?.current.selectModel(option.key)}
           layout={{
             flex: 1,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingLeft: 12,
-            paddingRight: 8,
+            justifyContent: "center",
+            paddingLeft: 10,
+            paddingRight: 4,
+            paddingTop: 6,
+            paddingBottom: 6,
             minHeight: 48,
           }}
         >
-          {props.showProvider ? (
-            <View
-              layout={{
-                minWidth: props.reserveBadge ? BADGED_ICON_WIDTH : 20,
-                alignItems: "flex-start",
-              }}
-            >
-              <ProviderInstanceIcon
-                driver={props.option.driver}
-                iconUrl={props.option.providerIconUrl}
-                displayName={props.option.providerLabel}
-                accentColor={props.option.providerBadge?.accentColor}
-                badgeText={props.option.providerBadge?.initials}
-                showBadge={props.option.providerBadge?.showBadge === true}
-                surfaceColor={props.selected ? theme.groupedCard : theme.screen}
-                size={20}
-              />
-            </View>
+          <Text
+            fontSize={15}
+            fontWeight={props.selected ? "semibold" : "medium"}
+            color={theme.foreground}
+            numberOfLines={2}
+            iosRenderer="label"
+            ellipsizeMode="tail"
+          >
+            {option.shortName}
+          </Text>
+          {subtitle ? (
+            <Text fontSize={13} color={theme.muted} numberOfLines={2}>
+              {subtitle}
+            </Text>
           ) : null}
-          <View layout={{ flex: 1, paddingTop: 6, paddingBottom: 6, gap: 2 }}>
-            <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Text
-                fontSize={16}
-                fontWeight={props.selected ? "semibold" : "medium"}
-                color={theme.foreground}
-                numberOfLines={2}
-                iosRenderer="label"
-                ellipsizeMode="tail"
-                layout={{ flexShrink: 1 }}
-              >
-                {props.option.label}
-              </Text>
-              {props.option.isDefault ? (
-                <View
-                  layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
-                  style={{
-                    background: themeColorWithAlpha(
-                      theme.foreground,
-                      theme.appearance === "dark" ? 0.09 : 0.07,
-                    ),
-                    cornerRadius: 6,
-                  }}
-                >
-                  <Text fontSize={11} fontWeight="semibold" color={theme.muted}>
-                    {m(msg({ context: "badge on the default model" })`Default`)}
-                  </Text>
-                </View>
-              ) : null}
-              {props.option.isLegacy ? (
-                <View
-                  layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
-                  style={{
-                    background: themeColorWithAlpha(
-                      theme.foreground,
-                      theme.appearance === "dark" ? 0.08 : 0.05,
-                    ),
-                    cornerRadius: 6,
-                  }}
-                >
-                  <Text fontSize={11} fontWeight="medium" color={theme.muted}>
-                    {m(msg({ context: "badge on an older model" })`Legacy`)}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-            {props.option.notice ? (
-              <Text fontSize={13} color={theme.muted}>
-                {props.option.notice}
-              </Text>
-            ) : null}
-          </View>
-          {props.selected ? <Icon name="checkmark" size={17} color={theme.icon} /> : null}
+          {option.notice ? (
+            <Text fontSize={13} color={theme.muted}>
+              {option.notice}
+            </Text>
+          ) : null}
         </Pressable>
+        {levels
+          ? props.columns.map((column) => {
+              const level = levels.find(({ id }) => id === column.id);
+              if (!level) return <View key={column.id} layout={{ width: props.cellWidth }} />;
+              const checked = props.selectedLevel === level.id;
+              return (
+                <Pressable
+                  key={column.id}
+                  onPress={() => actions?.current.selectLevel(option.key, level.id)}
+                  accessibilityTitle={`${option.label}, ${level.label}`}
+                  layout={{
+                    width: props.cellWidth,
+                    height: 48,
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                >
+                  <View
+                    layout={{
+                      width: 28,
+                      height: 32,
+                      justifyContent: "center",
+                      alignItems: "center",
+                    }}
+                    style={{
+                      background: checked ? theme.primary : theme.screenClear,
+                      cornerRadius: 8,
+                      cornerCurve: "continuous",
+                    }}
+                  >
+                    <Text
+                      fontSize={15}
+                      fontWeight={checked ? "semibold" : "medium"}
+                      color={checked ? theme.primaryForeground : theme.muted}
+                      numberOfLines={1}
+                      iosRenderer="label"
+                    >
+                      {column.symbol}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })
+          : null}
         <Pressable
-          onPress={() => actions?.current.toggleFavorite(props.option)}
+          onPress={() => actions?.current.toggleFavorite(option)}
           accessibilityTitle={
             props.favorite
               ? m(
-                  msg`Remove from favorites: ${{ provider: props.option.providerLabel }}, ${{ model: props.option.label }}`,
+                  msg`Remove from favorites: ${{ provider: option.providerLabel }}, ${{ model: option.label }}`,
                 )
               : m(
-                  msg`Add to favorites: ${{ provider: props.option.providerLabel }}, ${{ model: props.option.label }}`,
+                  msg`Add to favorites: ${{ provider: option.providerLabel }}, ${{ model: option.label }}`,
                 )
           }
-          layout={{ width: 44, height: 44, justifyContent: "center", alignItems: "center" }}
+          layout={{ width: 40, height: 48, justifyContent: "center", alignItems: "center" }}
         >
           <Icon
             name={props.favorite ? "star.fill" : "star"}
@@ -796,6 +802,7 @@ function ModelPickerContent() {
   const actionsRef = useRef<PickerActions>({
     selectRail: () => {},
     selectModel: () => {},
+    selectLevel: () => {},
     toggleLegacy: () => {},
     toggleFavorite: () => {},
     setOption: () => {},
@@ -829,6 +836,19 @@ function ModelPickerContent() {
         if (key !== current?.key) {
           applySelection(isDraftTarget(target) ? option.selection : restoreOptions(option));
         }
+        uikit().dismissSheet();
+      },
+      selectLevel: (key, level) => {
+        const option = options.find((candidate) => candidate.key === key);
+        const reasoning = modelReasoningLevels(option?.capabilities);
+        if (!option || !reasoning || target === null) return;
+        const base =
+          key === current?.key && selection
+            ? selection
+            : isDraftTarget(target)
+              ? option.selection
+              : restoreOptions(option);
+        applySelection(withOption(base, reasoning.descriptorId, level));
         uikit().dismissSheet();
       },
       toggleLegacy: (providerKey) => {
@@ -897,16 +917,19 @@ function ModelPickerContent() {
           model: (left, right) =>
             left.data.option.key === right.data.option.key &&
             left.data.option.label === right.data.option.label &&
+            left.data.option.shortName === right.data.option.shortName &&
+            left.data.option.capabilities === right.data.option.capabilities &&
             left.data.option.providerLabel === right.data.option.providerLabel &&
-            left.data.option.providerIconUrl === right.data.option.providerIconUrl &&
             isSameBadge(left.data.option.providerBadge, right.data.option.providerBadge) &&
-            left.data.option.isDefault === right.data.option.isDefault &&
             left.data.option.isLegacy === right.data.option.isLegacy &&
             left.data.option.notice === right.data.option.notice &&
             left.data.selected === right.data.selected &&
             left.data.favorite === right.data.favorite &&
             left.data.showProvider === right.data.showProvider &&
-            left.data.reserveBadge === right.data.reserveBadge,
+            left.data.selectedLevel === right.data.selectedLevel &&
+            left.data.cellWidth === right.data.cellWidth &&
+            left.data.columns.length === right.data.columns.length &&
+            left.data.columns.every((column, index) => column === right.data.columns[index]),
           legacyToggle: (left, right) =>
             left.data.providerKey === right.data.providerKey &&
             left.data.expanded === right.data.expanded,
@@ -934,7 +957,11 @@ function ModelPickerContent() {
     !searching && sheetSize.height - insets.top - bottomInset >= PINNED_OPTIONS_MIN_HEIGHT;
 
   const optionsState: OptionsState = {
-    descriptors,
+    // The model's own row already offers every reasoning level.
+    descriptors:
+      currentInVisibleRail && modelReasoningLevels(current?.capabilities)?.isComplete
+        ? descriptors.filter((descriptor) => !isReasoningSelect(descriptor))
+        : descriptors,
     selection,
     runtimeMode,
     runtimeModes,
@@ -1024,7 +1051,13 @@ function ModelPickerContent() {
       },
     });
   } else {
-    const reserveBadge = visible.some((option) => option.providerBadge?.showBadge);
+    const columns = reasoningLevelColumns(visible);
+    const cellWidth = reasoningLevelCellWidth(
+      sheetSize.width - insets.left - insets.right - RAIL_WIDTH - 1 - MODEL_ROW_FIXED_WIDTH,
+      columns.length,
+    );
+    const level = getProviderOptionCurrentValue(descriptors.find(isReasoningSelect), selection);
+    const selectedLevel = typeof level === "string" ? level : null;
     for (const option of visible) {
       mainItems.push({
         type: "model",
@@ -1034,7 +1067,9 @@ function ModelPickerContent() {
           selected: option.key === current?.key,
           favorite: favoriteKeys.has(option.key),
           showProvider: showProviderOnRow,
-          reserveBadge,
+          columns,
+          cellWidth,
+          selectedLevel: option.key === current?.key ? selectedLevel : null,
         },
       });
     }

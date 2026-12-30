@@ -1,10 +1,15 @@
-import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type {
+  ModelCapabilities,
+  ProviderOptionChoice,
+  ProviderOptionDescriptor,
+} from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
+  selectableProviderOptionChoices,
 } from "@t3tools/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mSource, msg } from "gt-i18n";
@@ -24,6 +29,48 @@ export function isReasoningSelect(
   descriptor: ProviderOptionDescriptor,
 ): descriptor is Extract<ProviderOptionDescriptor, { type: "select" }> {
   return descriptor.type === "select" && isReasoningControl(descriptor);
+}
+
+/** Reasoning levels the mobile model list gives a fixed column, lowest first. */
+const REASONING_LEVEL_COLUMNS = [
+  { id: "low", symbol: "l" },
+  { id: "medium", symbol: "m" },
+  { id: "high", symbol: "h" },
+  { id: "xhigh", symbol: "Xh" },
+  { id: "max", symbol: "M" },
+  { id: "ultra", symbol: "U" },
+] as const;
+export type ReasoningLevelColumn = (typeof REASONING_LEVEL_COLUMNS)[number];
+
+/** The model's reasoning control, and the levels of it that have a column. */
+export function modelReasoningLevels(capabilities: ModelCapabilities | null | undefined) {
+  const descriptor = capabilities?.optionDescriptors?.find(isReasoningSelect);
+  if (!descriptor) return null;
+  const choices = selectableProviderOptionChoices(descriptor);
+  const levels = choices.filter(({ id }) =>
+    REASONING_LEVEL_COLUMNS.some((column) => column.id === id),
+  );
+  return levels.length === 0
+    ? null
+    : { descriptorId: descriptor.id, levels, isComplete: levels.length === choices.length };
+}
+
+/** The columns a list of models needs. A model without one of them leaves that cell empty. */
+export function reasoningLevelColumns(
+  models: ReadonlyArray<{ readonly capabilities: ModelCapabilities | null }>,
+): ReadonlyArray<ReasoningLevelColumn> {
+  const present = new Set(
+    models.flatMap(
+      ({ capabilities }) => modelReasoningLevels(capabilities)?.levels.map(({ id }) => id) ?? [],
+    ),
+  );
+  return REASONING_LEVEL_COLUMNS.filter(({ id }) => present.has(id));
+}
+
+/** Splits a model row's width: the name keeps enough for "Sonnet 5.6", the levels share the rest. */
+export function reasoningLevelCellWidth(rowWidth: number, columnCount: number): number {
+  if (columnCount === 0) return 0;
+  return Math.max(28, Math.min(44, Math.floor((rowWidth - 90) / columnCount)));
 }
 
 export function replaceDescriptorCurrentValue(
