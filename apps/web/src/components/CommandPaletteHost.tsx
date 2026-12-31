@@ -1,6 +1,5 @@
 import {
-  lazy,
-  Suspense,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -16,16 +15,26 @@ import {
   useCommandPaletteStore,
 } from "../commandPaletteStore";
 import { ComposerHandleContext } from "../composerHandleContext";
+import { lazyPanel } from "../lib/lazyPanel";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import type { CommandPaletteReturnContext } from "./CommandPalette.logic";
 import { CommandDialog } from "./ui/command";
 
-const LazyCommandPaletteDialog = lazy(() =>
-  import("./CommandPalette").then((module) => ({
-    default: module.CommandPaletteDialog,
-  })),
+const CommandPaletteDialog = lazyPanel(
+  async () => ({ default: (await import("./CommandPalette")).CommandPaletteDialog }),
+  <LoadingCover />,
 );
+
+// Late enough to stay out of the startup's way.
+const PRELOAD_DELAY_MS = 2_000;
+
+/** Blocks clicks on the page while the open palette's code loads. */
+function LoadingCover() {
+  return useCommandPaletteStore((state) => state.open) ? (
+    <div className="fixed inset-0 z-50" />
+  ) : null;
+}
 
 const PALETTE_INPUT = '[data-command-palette] input:not(:disabled):not([aria-hidden="true"])';
 
@@ -63,6 +72,11 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   if (state.open && !dialogMounted) {
     setDialogMounted(true);
   }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a timer started by mounting loads the palette's code before its first open
+  useEffect(() => {
+    const timer = setTimeout(CommandPaletteDialog.preload, PRELOAD_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, []);
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
   const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
@@ -113,17 +127,15 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           {children}
         </div>
         {dialogMounted ? (
-          <Suspense fallback={state.open ? <div className="fixed inset-0 z-50" /> : null}>
-            <LazyCommandPaletteDialog
-              mode={state.mode}
-              session={state.session}
-              openIntent={state.openIntent}
-              setOpen={setOpen}
-              openChildSearch={openChildSearch}
-              initialContext={state.restoredSearch}
-              submenuEscapeRef={submenuEscapeRef}
-            />
-          </Suspense>
+          <CommandPaletteDialog
+            mode={state.mode}
+            session={state.session}
+            openIntent={state.openIntent}
+            setOpen={setOpen}
+            openChildSearch={openChildSearch}
+            initialContext={state.restoredSearch}
+            submenuEscapeRef={submenuEscapeRef}
+          />
         ) : null}
       </CommandDialog>
     </ComposerHandleContext>
