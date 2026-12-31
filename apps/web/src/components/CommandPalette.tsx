@@ -1069,11 +1069,13 @@ function OpenCommandPaletteDialog(props: {
     await handleNewThread(scopeProjectRef(project.environmentId, project.id));
   };
 
+  // Rows for a view that shows none of them would delay its first paint.
+  const isSearching = deferredQuery.trim().length > 0;
   // Pinning from a row keeps rows in place while the palette is open.
   const projectSearchItems = useOrderWhileOpen(
     buildProjectSearchItems(
       {
-        projects: pickerProjects,
+        projects: isSearching ? pickerProjects : [],
         projectGroupByTargetKey,
         locationByEnvironmentId: projectEnvironmentLocationById,
         runProject: openProjectFromSearch,
@@ -1133,6 +1135,7 @@ function OpenCommandPaletteDialog(props: {
     isSearchFailed: isThreadSearchFailed,
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
+    enabled: isSearching || currentView === null,
     threadSearchQuery,
     hasInteractedWithResults:
       threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,

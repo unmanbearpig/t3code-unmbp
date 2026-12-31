@@ -30,9 +30,8 @@ const LazyCommandPaletteDialog = lazy(() =>
 const PALETTE_INPUT = '[data-command-palette] input:not(:disabled):not([aria-hidden="true"])';
 
 /**
- * Hands focus back when the page behind the open palette takes it, as a composer or a terminal
- * can from code. The dialog itself holds Tab, clicks and screen readers. `inert` on the page would
- * cover this too, but Chromium restyles every element under it before the palette can paint.
+ * Hands focus back when code focuses the page behind the open palette; the dialog holds the rest.
+ * `inert` would do this too, but Chromium restyles everything under it before the palette paints.
  */
 function useKeepFocusInPalette(open: boolean, pageRef: RefObject<HTMLElement | null>) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for DOM focus entering the page behind the palette, from before the palette paints
@@ -40,9 +39,6 @@ function useKeepFocusInPalette(open: boolean, pageRef: RefObject<HTMLElement | n
     const page = pageRef.current;
     if (!open || !page) return;
     const doc = page.ownerDocument;
-    const active = doc.activeElement;
-    // Keys typed while the palette's code loads must not reach the page.
-    if (active instanceof HTMLElement && page.contains(active)) active.blur();
     const onFocusIn = (event: FocusEvent) => {
       const from = event.relatedTarget;
       const back =
@@ -53,6 +49,9 @@ function useKeepFocusInPalette(open: boolean, pageRef: RefObject<HTMLElement | n
       else if (event.target instanceof HTMLElement) event.target.blur();
     };
     page.addEventListener("focusin", onFocusIn);
+    // Keys typed while the palette's code loads must not reach the page.
+    const active = doc.activeElement;
+    if (active instanceof HTMLElement && page.contains(active)) active.blur();
     return () => page.removeEventListener("focusin", onFocusIn);
   }, [open, pageRef]);
 }
@@ -114,7 +113,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           {children}
         </div>
         {dialogMounted ? (
-          <Suspense fallback={null}>
+          <Suspense fallback={state.open ? <div className="fixed inset-0 z-50" /> : null}>
             <LazyCommandPaletteDialog
               mode={state.mode}
               session={state.session}

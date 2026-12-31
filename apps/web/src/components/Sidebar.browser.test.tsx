@@ -112,8 +112,10 @@ function project(id: string): Project {
 describe("sidebar header new thread", () => {
   it.each([
     { mode: "normal", count: 2, shift: false, picker: true },
+    { mode: "normal", count: 2, shift: true, picker: false },
     { mode: "boring", count: 1, shift: false, picker: false },
   ] as const)("$mode sidebar, $count projects, shift=$shift: picker=$picker", async (scenario) => {
+    await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -144,11 +146,14 @@ describe("sidebar header new thread", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
-      modifiers: scenario.shift ? ["Shift"] : [],
-    });
+    const button = screen.getByRole("button", { name: "New thread", exact: true });
+    let openedByRelease = 0;
+    const onRelease = () => (openedByRelease = vi.mocked(openCommandPalette).mock.calls.length);
+    button.element().addEventListener("pointerup", onRelease);
+    await userEvent.click(button, { modifiers: scenario.shift ? ["Shift"] : [] });
 
     if (scenario.picker) {
+      expect(openedByRelease).toBe(1);
       expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "new-thread-in" });
       expect(startThread).not.toHaveBeenCalled();
     } else {
